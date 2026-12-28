@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>rivlet/element</title>
+<link rel="icon" href="data:,">
+<script type="importmap">{ "imports": { "rivlet": "./dist/index.js", "rivlet/inline": "./dist/inline.js", "rivlet/element": "./dist/element.js" } }</script>
+<style>rivlet-player, canvas { display: block; width: 160px; } .card { display: flex; width: 400px; background: #eee; }</style>
+<rivlet-player id="src" src="animations/compass.rivlet.json" aria-label="A compass"></rivlet-player>
+<rivlet-player id="early"></rivlet-player>
+<article class="card"><rivlet-player id="card" src="animations/compass.rivlet.json" hover-target=".card"></rivlet-player><p id="card-text">Text</p></article>
+<rivlet-player id="paused" src="animations/paper-plane.rivlet.json" autoplay="false"></rivlet-player>
+<rivlet-player id="broken"></rivlet-player>
+<canvas id="plain"></canvas>
+<canvas id="plain-inline"></canvas>
+<div style="height: 2000px"></div>
+<rivlet-player id="visible" src="animations/rocket.rivlet.json" play-when-visible visible-delay="50"></rivlet-player>
+<script type="module">
+  // Before the element is known, as when its script comes last.
+  const early = document.querySelector("#early");
+  early.data = await (await fetch("animations/bell.rivlet.json")).json();
+  window.events = [];
+  for (const type of ["load", "statechange", "error"]) document.querySelector("#src").addEventListener(type, (e) => events.push([type, e.detail]));
+  document.querySelector("#broken").addEventListener("error", (e) => { e.preventDefault(); events.push(["broken", e.detail.message]); });
+
+  // The address of the wasm file first, and then the module that has it inside: one engine for all.
+  const { RivletPlayer } = await import("rivlet");
+  await import("rivlet/element");
+  early.fire("clickTrigger");
+  document.querySelector("#broken").data = "{}";
+  window.plain = new RivletPlayer({ canvas: document.querySelector("#plain"), src: "animations/compass.rivlet.json" });
+  await plain.ready;
+  const inline = await import("rivlet/inline");
+  window.plainInline = new inline.RivletPlayer({ canvas: document.querySelector("#plain-inline"), src: "animations/compass.rivlet.json" });
+  await plainInline.ready;
+  window.started = true;
+</script>
+</html>

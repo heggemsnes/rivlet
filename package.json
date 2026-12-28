@@ -1,0 +1,34 @@
+{
+  "name": "rivlet-workspace",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "scripts/build.sh",
+    "build:js": "bun scripts/build-package.mjs && bun scripts/build-cli.mjs",
+    "build:site": "bun scripts/build-site.mjs",
+    "dev": "bun scripts/serve.mjs",
+    "studio": "bun scripts/serve.mjs --studio",
+    "rivlet": "node packages/rivlet-cli/dist/cli.js",
+    "draw": "bun scripts/draw-demo.mjs",
+    "smoke": "bun scripts/smoke.mjs",
+    "sizes": "bun scripts/sizes.mjs",
+    "typecheck": "tsc --noEmit -p packages/rivlet && tsc --noEmit -p packages/rivlet-migrate && tsc --noEmit -p packages/rivlet-cli",
+    "test": "bun test packages/rivlet-migrate packages/rivlet-cli",
+    "test:render": "bun scripts/test-render.mjs",
+    "test:studio": "bun scripts/test-studio.mjs",
+    "test:package": "bun scripts/test-package.mjs",
+    "test:site": "bun scripts/test-site.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "rivlet": "workspace:*",
+    "rivlet-cli": "workspace:*",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "../../packages/rivlet/tsconfig.json",
+  "compilerOptions": { "noEmit": true, "declaration": false, "rootDir": "../..", "resolveJsonModule": true },
+  "include": ["*.ts", "*.tsx"]
+}
