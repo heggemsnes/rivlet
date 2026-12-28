@@ -1,0 +1,43 @@
+/** The core types that the migrator reads, by key. */
+export const Type = {
+  Artboard: 1, Node: 2, Shape: 3, Ellipse: 4, StraightVertex: 5, CubicDetachedVertex: 6, Rectangle: 7, Triangle: 8,
+  Component: 10, Path: 12, Drawable: 13, PathVertex: 14, ParametricPath: 15, PointsPath: 16, RadialGradient: 17,
+  SolidColor: 18, GradientStop: 19, Fill: 20, ShapePaint: 21, LinearGradient: 22, Backboard: 23, Stroke: 24,
+  KeyedObject: 25, KeyedProperty: 26, CubicEaseInterpolator: 28, KeyFrame: 29, KeyFrameDouble: 30, LinearAnimation: 31,
+  CubicAsymmetricVertex: 34, CubicMirroredVertex: 35, CubicVertex: 36, KeyFrameColor: 37, TransformComponent: 38,
+  SkeletalComponent: 39, Bone: 40, RootBone: 41, ClippingShape: 42, Skin: 43, Tendon: 44, Weight: 45, CubicWeight: 46,
+  TrimPath: 47, DrawTarget: 48, DrawRules: 49, KeyFrameId: 50, Polygon: 51, Star: 52, StateMachine: 53,
+  StateMachineInput: 55, StateMachineNumber: 56, StateMachineLayer: 57, StateMachineTrigger: 58, StateMachineBool: 59,
+  LayerState: 60, AnimationState: 61, AnyState: 62, EntryState: 63, ExitState: 64, StateTransition: 65,
+  TransitionTriggerCondition: 68, TransitionNumberCondition: 70, TransitionBoolCondition: 71, BlendState: 72,
+  BlendAnimation: 74, Constraint: 79, KeyFrameBool: 84, NestedArtboard: 92, NestedAnimation: 93, NestedStateMachine: 95,
+  NestedSimpleAnimation: 96, NestedRemapAnimation: 98, Image: 100, FileAsset: 103, Mesh: 109, StateMachineListenerSingle: 114,
+  ListenerTriggerChange: 115, ListenerBoolChange: 117, ListenerNumberChange: 118, ListenerAction: 125, Event: 128,
+  Text: 134, CubicValueInterpolator: 138, CubicInterpolator: 139, FontAsset: 141, Solo: 147, Joystick: 148,
+  ElasticInterpolator: 174, KeyFrameInterpolator: 175, AudioAsset: 406, AudioEvent: 407, LayoutComponent: 409,
+  DataBind: 446, TransitionCondition: 476, NSlicer: 493, DashPath: 506, Feather: 533, TextInput: 569,
+  ScriptedDrawable: 603, StateMachineListener: 654, ListenerInputType: 658,
+} as const;
+
+/** Properties, by key. */
+export const Prop = {
+  name: 4, parentId: 5, width: 7, height: 8, xArtboard: 9, yArtboard: 10, originX: 11, originY: 12, x: 13, y: 14,
+  rotation: 15, scaleX: 16, scaleY: 17, opacity: 18, pathWidth: 20, pathHeight: 21, blendMode: 23, vertexX: 24,
+  vertexY: 25, vertexRadius: 26, cornerTL: 31, isClosed: 32, gradientStartY: 33, gradientEndX: 34, gradientEndY: 35,
+  solidColor: 37, stopColor: 38, stopPosition: 39, fillRule: 40, paintVisible: 41, gradientStartX: 42,
+  gradientOpacity: 46, thickness: 47, cap: 48, join: 49, affectsStroke: 50, objectId: 51, propertyKey: 53,
+  animationName: 55, fps: 56, duration: 57, speed: 58, loop: 59, workStart: 60, workEnd: 61, enableWorkArea: 62,
+  easeX1: 63, easeY1: 64, easeX2: 65, easeY2: 66, frame: 67, interpolationType: 68, interpolatorId: 69,
+  doubleValue: 70, asymmetricRotation: 79, asymmetricIn: 80, asymmetricOut: 81, mirroredRotation: 82,
+  mirroredDistance: 83, inRotation: 84, inDistance: 85, outRotation: 86, outDistance: 87, colorValue: 88,
+  boneLength: 89, rootBoneX: 90, rootBoneY: 91, clipSource: 92, clipFillRule: 93, clipVisible: 94, boneId: 95,
+  tendonXX: 96, weightValues: 102, weightIndices: 103, skinXX: 104, inValues: 110, inIndices: 111, outValues: 112,
+  outIndices: 113, trimStart: 114, trimEnd: 115, trimOffset: 116, trimMode: 117, drawTargetId: 121, idValue: 122,
+  pathOriginX: 123, pathOriginY: 124, polygonPoints: 125, polygonRadius: 126, starInner: 127, drawableFlags: 129,
+  machinePartName: 138, numberInput: 140, boolInput: 141, stateAnimation: 149, stateTo: 151, transitionFlags: 152,
+  conditionInput: 155, conditionOp: 156, conditionNumber: 157, transitionDuration: 158, exitTime: 160, cornerTR: 161,
+  cornerBL: 162, cornerBR: 163, linkCorners: 164, blendAnimation: 165, blendValue: 166, blendInput: 167, boolValue: 181, clip: 196, nestedArtboard: 197,
+  nestedAnimation: 198, nestedSpeed: 199, nestedMix: 200, nestedPlaying: 201, nestedTime: 202, nestedPaused: 895, nestedArtboardSpeed: 907, listenerTarget: 224, listenerType: 225,
+  actionInput: 227, actionBool: 228, actionNumber: 229, defaultMachine: 236, stateSpeed: 292, activeComponent: 296,
+  elasticEasing: 405, elasticAmplitude: 406, elasticPeriod: 407, nestedInput: 400, inputTypeValue: 965,
+} as const;

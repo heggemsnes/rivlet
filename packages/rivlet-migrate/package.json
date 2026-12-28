@@ -1,0 +1,32 @@
+{
+  "name": "rivlet-migrate",
+  "version": "0.1.0",
+  "description": "Turns Lottie (.json, .lottie) and Rive (.riv) files into Rivlet's open .rivlet.json format.",
+  "keywords": ["rivlet", "lottie", "dotlottie", "rive", "animation", "converter"],
+  "homepage": "https://rivlet.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/heggemsnes/rivlet.git",
+    "directory": "packages/rivlet-migrate"
+  },
+  "bugs": {
+    "url": "https://github.com/heggemsnes/rivlet/issues"
+  },
+  "author": "Sigurd Heggemsnes",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./lottie": "./src/lottie.ts",
+    "./rive": "./src/rive.ts",
+    "./package.json": "./package.json"
+  },
+  "types": "./src/index.ts",
+  "files": ["src"],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": { "rivlet": "workspace:*" }
+}
