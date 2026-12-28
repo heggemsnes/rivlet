@@ -1,8 +1,18 @@
 {
   "name": "rivlet-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Validate, migrate, render and export Rivlet animations from the command line, or let an AI do it through the built-in MCP server. No browser needed.",
-  "keywords": ["rivlet", "animation", "vector", "svg", "lottie", "rive", "cli", "mcp", "wasm"],
+  "keywords": [
+    "rivlet",
+    "animation",
+    "vector",
+    "svg",
+    "lottie",
+    "rive",
+    "cli",
+    "mcp",
+    "wasm"
+  ],
   "homepage": "https://rivlet.dev",
   "repository": {
     "type": "git",
@@ -15,9 +25,15 @@
   "author": "Sigurd Heggemsnes",
   "license": "MIT",
   "type": "module",
-  "bin": { "rivlet": "./dist/cli.js" },
-  "files": ["dist"],
-  "engines": { "node": ">=20" },
+  "bin": {
+    "rivlet": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."
@@ -25,7 +41,7 @@
   "devDependencies": {
     "@types/bun": "^1.3.0",
     "@types/node": "^24.0.0",
-    "rivlet-web": "^0.1.0",
-    "rivlet-migrate": "^0.1.0"
+    "rivlet-web": "^0.1.1",
+    "rivlet-migrate": "^0.1.1"
   }
 }

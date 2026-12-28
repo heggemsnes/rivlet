@@ -1,8 +1,15 @@
 {
   "name": "rivlet-migrate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turns Lottie (.json, .lottie) and Rive (.riv) files into Rivlet's open .rivlet.json format.",
-  "keywords": ["rivlet", "lottie", "dotlottie", "rive", "animation", "converter"],
+  "keywords": [
+    "rivlet",
+    "lottie",
+    "dotlottie",
+    "rive",
+    "animation",
+    "converter"
+  ],
   "homepage": "https://rivlet.dev",
   "repository": {
     "type": "git",
@@ -17,16 +24,29 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./lottie": { "types": "./dist/lottie.d.ts", "import": "./dist/lottie.js" },
-    "./rive": { "types": "./dist/rive.d.ts", "import": "./dist/rive.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./lottie": {
+      "types": "./dist/lottie.d.ts",
+      "import": "./dist/lottie.js"
+    },
+    "./rive": {
+      "types": "./dist/rive.d.ts",
+      "import": "./dist/rive.js"
+    },
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."
   },
-  "dependencies": { "rivlet-web": "^0.1.0" }
+  "dependencies": {
+    "rivlet-web": "^0.1.1"
+  }
 }

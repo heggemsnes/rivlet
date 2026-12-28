@@ -1,8 +1,17 @@
 {
   "name": "rivlet-web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Interactive vector animations in an open JSON format. A small WebAssembly engine, a React component and a web component.",
-  "keywords": ["animation", "vector", "svg", "canvas", "wasm", "state-machine", "react", "web-component"],
+  "keywords": [
+    "animation",
+    "vector",
+    "svg",
+    "canvas",
+    "wasm",
+    "state-machine",
+    "react",
+    "web-component"
+  ],
   "homepage": "https://rivlet.dev",
   "repository": {
     "type": "git",
@@ -15,19 +24,45 @@
   "author": "Sigurd Heggemsnes",
   "license": "MIT",
   "type": "module",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./inline": { "types": "./dist/inline.d.ts", "import": "./dist/inline.js" },
-    "./react": { "types": "./dist/react.d.ts", "import": "./dist/react.js" },
-    "./react/inline": { "types": "./dist/react-inline.d.ts", "import": "./dist/react-inline.js" },
-    "./element": { "types": "./dist/element.d.ts", "import": "./dist/element.js" },
-    "./export": { "types": "./dist/export.d.ts", "import": "./dist/export.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./inline": {
+      "types": "./dist/inline.d.ts",
+      "import": "./dist/inline.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./react/inline": {
+      "types": "./dist/react-inline.d.ts",
+      "import": "./dist/react-inline.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "import": "./dist/element.js"
+    },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "import": "./dist/export.js"
+    },
     "./standalone": "./dist/standalone.js",
     "./wasm": "./dist/rivlet-player.wasm",
     "./package.json": "./package.json"
   },
-  "peerDependencies": { "react": ">=18" },
-  "peerDependenciesMeta": { "react": { "optional": true } }
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
 }
