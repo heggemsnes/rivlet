@@ -4,6 +4,8 @@ Interactive vector animations in a plain JSON format, with a ~50 kB WebAssembly 
 
 **[Live Demo (rivlet.dev)](https://rivlet.dev)** · **[Rivlet Studio](https://rivlet.dev/studio/)** · **[Format spec](docs/format.md)** · **[Package docs](packages/rivlet/README.md)** · **[CLI & MCP](packages/rivlet-cli/README.md)**
 
+![Rivlet live preview](docs/preview.gif)
+
 ```tsx
 import { Rivlet } from "rivlet-web/react";
 import compass from "./compass.rivlet.json";

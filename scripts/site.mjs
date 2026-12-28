@@ -7,6 +7,7 @@ export const root = fileURLToPath(new URL("../", import.meta.url));
 /** Addresses, and the files they come from. Those that end with a slash are whole folders. */
 export const SITE = {
   "index.html": "demo/index.html",
+  "og.png": "demo/og.png",
   "favicon.ico": "demo/favicon.ico",
   "animations/": "demo/animations/",
   "studio/": "studio/",
