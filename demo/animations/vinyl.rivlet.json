@@ -1,0 +1,398 @@
+{
+  "version": 1,
+  "name": "Vinyl",
+  "artboard": {"width": 320, "height": 320},
+  "components": [
+    {
+      "id": "bar",
+      "name": "Equaliser bar",
+      "width": 9,
+      "height": 34,
+      "nodes": [{"id": "level", "type": "rect", "x": 0, "y": -34, "w": 9, "h": 34, "rx": 3, "fill": "#14857c"}],
+      "timelines": [
+        {
+          "id": "bounce",
+          "durationMs": 1150,
+          "loop": "loop",
+          "tracks": [
+            {
+              "nodeId": "level",
+              "property": "scaleY",
+              "keyframes": [
+                {"t": 0, "value": 0.3, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+                {"t": 160, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 380, "value": 0.45, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+                {"t": 560, "value": 0.82, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 820, "value": 0.25, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+                {"t": 960, "value": 0.62, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 1150, "value": 0.3}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {"id": "base-edge", "type": "rect", "x": 20, "y": 44, "w": 280, "h": 244, "rx": 26, "fill": "#c6cec8"},
+    {"id": "base", "type": "rect", "x": 20, "y": 36, "w": 280, "h": 242, "rx": 26, "fill": "#f6f7f2"},
+    {"id": "well", "type": "circle", "cx": 134, "cy": 163, "r": 104, "fill": "#dfe4de"},
+    {
+      "id": "record",
+      "type": "group",
+      "transform": {"pivotX": 134, "pivotY": 160, "rotation": 60},
+      "children": [
+        {"id": "disc", "type": "circle", "cx": 134, "cy": 160, "r": 97, "fill": "#14211f"},
+        {
+          "id": "groove-1",
+          "type": "circle",
+          "cx": 134,
+          "cy": 160,
+          "r": 88,
+          "stroke": {"color": "#ffffff1c", "width": 1.5}
+        },
+        {
+          "id": "groove-2",
+          "type": "circle",
+          "cx": 134,
+          "cy": 160,
+          "r": 78,
+          "stroke": {"color": "#ffffff1c", "width": 1.5}
+        },
+        {
+          "id": "groove-3",
+          "type": "circle",
+          "cx": 134,
+          "cy": 160,
+          "r": 68,
+          "stroke": {"color": "#ffffff1c", "width": 1.5}
+        },
+        {
+          "id": "groove-4",
+          "type": "circle",
+          "cx": 134,
+          "cy": 160,
+          "r": 58,
+          "stroke": {"color": "#ffffff1c", "width": 1.5}
+        },
+        {
+          "id": "groove-5",
+          "type": "circle",
+          "cx": 134,
+          "cy": 160,
+          "r": 48,
+          "stroke": {"color": "#ffffff1c", "width": 1.5}
+        },
+        {
+          "id": "tracks",
+          "type": "path",
+          "d": "M216.89 164.34C216.02 180.86 210.24 196.74 200.29 209.95M88.79 229.61C74.92 220.6 64.06 207.66 57.6 192.43M96.32 86.05C111.06 78.54 127.7 75.6 144.12 77.62M173.65 208.96C160.37 219.72 143.28 224.61 126.32 222.53M71.78 169.86C69.1 152.98 73.4 135.73 83.69 122.09M156.58 101.18C172.53 107.31 185.31 119.65 191.99 135.38",
+          "stroke": {"color": "#ffffff4d", "width": 2, "cap": "round", "join": "round"}
+        },
+        {"id": "label", "type": "circle", "cx": 134, "cy": 160, "r": 35, "fill": "#ff5126"},
+        {
+          "id": "label-marks",
+          "type": "path",
+          "d": "M154.57 147.64C159.14 155.25 159.14 164.75 154.57 172.36M134.42 184C125.55 184.15 117.31 179.4 113.01 171.64M113.01 148.36C117.31 140.6 125.55 135.85 134.42 136",
+          "stroke": {"color": "#f6f7f2", "width": 5, "cap": "round", "join": "round"}
+        },
+        {"id": "label-ring", "type": "circle", "cx": 134, "cy": 160, "r": 12, "fill": "#ffc23a"}
+      ]
+    },
+    {
+      "id": "light",
+      "type": "group",
+      "clipPath": "M37 160A97 97 0 1 1 231 160A97 97 0 1 1 37 160ZM99 160A35 35 0 1 0 169 160A35 35 0 1 0 99 160Z",
+      "children": [
+        {
+          "id": "beams",
+          "type": "group",
+          "transform": {"pivotX": 134, "pivotY": 160},
+          "children": [
+            {
+              "id": "beam-wide",
+              "type": "path",
+              "d": "M134 160L180.59 38.63L240.49 85.44ZM134 160L87.41 281.37L27.51 234.56Z",
+              "fill": "#ffffff30"
+            },
+            {
+              "id": "beam-thin",
+              "type": "path",
+              "d": "M134 160L248.25 97.97L256.54 116.61ZM134 160L19.75 222.03L11.46 203.39Z",
+              "fill": "#ffffff24"
+            }
+          ]
+        }
+      ]
+    },
+    {"id": "spindle", "type": "circle", "cx": 134, "cy": 160, "r": 4, "fill": "#14211f"},
+    {"id": "lamp", "type": "circle", "cx": 46, "cy": 254, "r": 6, "fill": "#c6cec8"},
+    {
+      "id": "equaliser",
+      "type": "group",
+      "children": [
+        {"id": "stub-1", "type": "rect", "x": 244, "y": 252, "w": 9, "h": 5, "rx": 2.5, "fill": "#c6cec8"},
+        {"id": "stub-2", "type": "rect", "x": 257, "y": 252, "w": 9, "h": 5, "rx": 2.5, "fill": "#c6cec8"},
+        {"id": "stub-3", "type": "rect", "x": 270, "y": 252, "w": 9, "h": 5, "rx": 2.5, "fill": "#c6cec8"},
+        {
+          "id": "levels",
+          "type": "group",
+          "transform": {"pivotY": 257},
+          "opacity": 0,
+          "children": [
+            {
+              "id": "bar-1",
+              "type": "instance",
+              "componentId": "bar",
+              "transform": {"x": 244, "y": 257},
+              "timeOffsetMs": 0,
+              "speed": 1
+            },
+            {
+              "id": "bar-2",
+              "type": "instance",
+              "componentId": "bar",
+              "transform": {"x": 257, "y": 257},
+              "timeOffsetMs": 390,
+              "speed": 1.25
+            },
+            {
+              "id": "bar-3",
+              "type": "instance",
+              "componentId": "bar",
+              "transform": {"x": 270, "y": 257},
+              "timeOffsetMs": 780,
+              "speed": 0.9
+            }
+          ]
+        }
+      ]
+    },
+    {"id": "arm-base", "type": "circle", "cx": 258, "cy": 84, "r": 22, "fill": "#dfe4de"},
+    {
+      "id": "arm",
+      "type": "group",
+      "transform": {"pivotX": 258, "pivotY": 84},
+      "children": [
+        {
+          "id": "tube",
+          "type": "path",
+          "d": "M258 68V172L247 200",
+          "stroke": {"color": "#93a09a", "width": 7, "cap": "round", "join": "round"}
+        },
+        {"id": "weight", "type": "rect", "x": 249, "y": 48, "w": 18, "h": 22, "rx": 5, "fill": "#14211f"},
+        {
+          "id": "head",
+          "type": "path",
+          "d": "M240 194L253 199L244 222L231 217Z",
+          "fill": "#ff5126",
+          "stroke": {"color": "#ff5126", "width": 3, "join": "round"}
+        },
+        {"id": "arm-pin", "type": "circle", "cx": 258, "cy": 84, "r": 12, "fill": "#14211f"},
+        {"id": "arm-cap", "type": "circle", "cx": 258, "cy": 84, "r": 5, "fill": "#ffc23a"}
+      ]
+    },
+    {
+      "id": "press",
+      "type": "group",
+      "opacity": 0,
+      "children": [
+        {"id": "press-on", "type": "rect", "x": 0, "y": 0, "w": 320, "h": 320, "fill": "#14211f"},
+        {
+          "id": "press-off",
+          "type": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 320,
+          "h": 320,
+          "fill": "#14211f",
+          "transform": {"x": 1000000}
+        }
+      ]
+    }
+  ],
+  "timelines": [
+    {
+      "id": "cue",
+      "durationMs": 600,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "arm",
+          "property": "rotation",
+          "keyframes": [{"t": 0, "value": 0, "ease": {"spring": {"stiffness": 240, "damping": 11}}}, {"t": 600, "value": 5}]
+        },
+        {
+          "nodeId": "lamp",
+          "property": "fillColor",
+          "keyframes": [{"t": 0, "value": "#c6cec8", "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 200, "value": "#ffc23a"}]
+        },
+        {
+          "nodeId": "beams",
+          "property": "rotation",
+          "keyframes": [{"t": 0, "value": 0, "ease": {"spring": {"stiffness": 120, "damping": 12}}}, {"t": 600, "value": 6}]
+        }
+      ]
+    },
+    {
+      "id": "start",
+      "durationMs": 1100,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "record",
+          "property": "rotation",
+          "keyframes": [{"t": 0, "value": 60, "ease": {"cubicBezier": [0.45,0,0.7,0.634]}}, {"t": 1100, "value": 240}]
+        },
+        {
+          "nodeId": "arm",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 140, "value": -4, "ease": {"spring": {"stiffness": 85, "damping": 11}}},
+            {"t": 1050, "value": 20.5}
+          ]
+        },
+        {
+          "nodeId": "arm",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 240, "value": 1.05, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 560, "value": 1.05, "ease": {"spring": {"stiffness": 320, "damping": 15}}},
+            {"t": 1050, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "arm",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 240, "value": 1.05, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 560, "value": 1.05, "ease": {"spring": {"stiffness": 320, "damping": 15}}},
+            {"t": 1050, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "lamp",
+          "property": "fillColor",
+          "keyframes": [{"t": 0, "value": "#c6cec8", "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 160, "value": "#ff5126"}]
+        },
+        {
+          "nodeId": "levels",
+          "property": "opacity",
+          "keyframes": [{"t": 640, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 760, "value": 1}]
+        },
+        {
+          "nodeId": "levels",
+          "property": "scaleY",
+          "keyframes": [{"t": 640, "value": 0.15, "ease": {"spring": {"stiffness": 200, "damping": 13}}}, {"t": 1100, "value": 1}]
+        },
+        {"nodeId": "press-on", "property": "x", "keyframes": [{"t": 0, "value": 1000000}]},
+        {"nodeId": "press-off", "property": "x", "keyframes": [{"t": 0, "value": 0}]}
+      ]
+    },
+    {
+      "id": "play",
+      "durationMs": 600,
+      "loop": "loop",
+      "tracks": [
+        {"nodeId": "record", "property": "rotation", "keyframes": [{"t": 0, "value": 120}, {"t": 600, "value": 240}]},
+        {
+          "nodeId": "arm",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 0, "value": 20.5, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 300, "value": 21, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 600, "value": 20.5}
+          ]
+        },
+        {
+          "nodeId": "beams",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 300, "value": 3, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 600, "value": 0}
+          ]
+        },
+        {"nodeId": "lamp", "property": "fillColor", "keyframes": [{"t": 0, "value": "#ff5126"}]},
+        {"nodeId": "levels", "property": "opacity", "keyframes": [{"t": 0, "value": 1}]},
+        {"nodeId": "press-on", "property": "x", "keyframes": [{"t": 0, "value": 1000000}]},
+        {"nodeId": "press-off", "property": "x", "keyframes": [{"t": 0, "value": 0}]}
+      ]
+    },
+    {
+      "id": "stop",
+      "durationMs": 640,
+      "loop": "once",
+      "tracks": [{"nodeId": "record", "property": "rotation", "keyframes": [{"t": 0, "value": 300}]}]
+    }
+  ],
+  "stateMachine": {
+    "inputs": [
+      {"name": "isPlaying", "type": "bool", "default": false},
+      {"name": "isHovered", "type": "bool", "default": false}
+    ],
+    "initialState": "stopped",
+    "states": [
+      {"id": "stopped"},
+      {"id": "cue", "timelineId": "cue"},
+      {"id": "starting", "timelineId": "start"},
+      {"id": "playing", "timelineId": "play"},
+      {"id": "stopping", "timelineId": "stop"}
+    ],
+    "transitions": [
+      {
+        "from": "stopped",
+        "to": "starting",
+        "conditions": [{"input": "isPlaying", "op": "eq", "value": true}],
+        "blendMs": 100
+      },
+      {
+        "from": "cue",
+        "to": "starting",
+        "conditions": [{"input": "isPlaying", "op": "eq", "value": true}],
+        "blendMs": 100
+      },
+      {
+        "from": "starting",
+        "to": "stopping",
+        "conditions": [{"input": "isPlaying", "op": "eq", "value": false}],
+        "blendMs": 640
+      },
+      {"from": "starting", "to": "playing", "conditions": [], "blendMs": 0, "exitTime": 1},
+      {
+        "from": "playing",
+        "to": "stopping",
+        "conditions": [{"input": "isPlaying", "op": "eq", "value": false}],
+        "blendMs": 640
+      },
+      {"from": "stopping", "to": "stopped", "conditions": [], "blendMs": 0, "exitTime": 1},
+      {
+        "from": "stopped",
+        "to": "cue",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": true}],
+        "blendMs": 60
+      },
+      {
+        "from": "cue",
+        "to": "stopped",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": false}],
+        "blendMs": 320
+      }
+    ],
+    "listeners": [
+      {
+        "targetNodeId": "press-on",
+        "event": "pointerDown",
+        "action": {"setBool": {"input": "isPlaying", "value": true}}
+      },
+      {
+        "targetNodeId": "press-off",
+        "event": "pointerDown",
+        "action": {"setBool": {"input": "isPlaying", "value": false}}
+      }
+    ]
+  }
+}

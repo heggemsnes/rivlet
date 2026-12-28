@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivlet — Interactive vector animations</title>
+<meta name="description" content="Open-format interactive vector animations powered by a ~50 kB WebAssembly engine and a browser studio.">
+<meta name="theme-color" content="#eef1ec">
+<link rel="icon" href="studio/icon.svg" type="image/svg+xml">
+<script type="module" src="rivlet.js"></script>
+<style>
+  :root {
+    --ink: #14211f;
+    --ink-soft: #4b5b57;
+    --ground: #eef1ec;
+    --paper: #f9faf6;
+    --petrol: #0b3b3c;
+    --night: #0a2f31;
+    --signal: #ff5126;
+    --gold: #ffc23a;
+    --line: rgb(20 33 31 / 0.16);
+    --rail: 320px;
+    --round: 20px;
+    --out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 1rem/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--ground); -webkit-font-smoothing: antialiased; }
+  h1, h2 { font-weight: 500; line-height: 1.04; letter-spacing: -0.03em; text-wrap: balance; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  rivlet-player { width: 100%; height: 100%; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  main { padding-inline: clamp(16px, 2.6vw, 36px); }
+  .intro { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); align-items: end; gap: 24px clamp(24px, 5vw, 80px); padding-block: clamp(40px, 7vw, 96px) clamp(28px, 4vw, 52px); }
+  .intro h1 { font-size: clamp(2.75rem, 7vw, 5.75rem); letter-spacing: -0.05em; line-height: 0.95; }
+  .intro p { margin-bottom: 20px; max-width: 30rem; color: var(--ink-soft); font-size: 1.0625rem; text-wrap: pretty; }
+
+  .button { display: inline-block; border: 0; border-radius: 999px; padding: 11px 20px; font: inherit; font-weight: 500; line-height: 1.3; text-decoration: none; color: var(--paper); background: var(--ink); cursor: pointer; transition: background-color 150ms ease, color 150ms ease, scale 150ms var(--out); }
+  .button:active { scale: 0.97; }
+  .button[aria-pressed="true"] { color: var(--ink); background: var(--gold); }
+  .plain { font-size: 0.9375rem; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  @media (hover: hover) {
+    .button:hover { color: var(--ink); background: var(--gold); }
+    .plain:hover { text-decoration-thickness: 2px; }
+  }
+
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card { display: flex; flex-direction: column; border-radius: var(--round); background: var(--field); }
+  .card .stage { padding: 16px 16px 0; aspect-ratio: 1; cursor: pointer; }
+  .card:first-child .stage { cursor: default; }
+  .card h2 { padding: 14px 20px 6px; font-size: 1.375rem; letter-spacing: -0.02em; }
+  .card p { padding: 0 20px 18px; font-size: 0.9375rem; text-wrap: pretty; }
+  .card .actions { gap: 8px 14px; margin-top: auto; padding: 0 20px 20px; min-height: 60px; }
+  .card .button { padding: 9px 16px; font-size: 0.9375rem; }
+
+  .panel { display: grid; border-radius: var(--round); overflow: hidden; }
+  .panel h2 { font-size: clamp(2rem, 3.6vw, 3.25rem); }
+  .panel p { margin: 14px 0 24px; max-width: 29rem; text-wrap: pretty; }
+  .panel .text { padding: clamp(22px, 3.4vw, 48px); }
+  .panel .stage { aspect-ratio: 1; cursor: pointer; }
+  .panel .button { color: var(--ink); background: var(--paper); }
+  .panel .button[aria-pressed="true"] { background: var(--gold); }
+  @media (hover: hover) { .panel .button:hover { background: var(--gold); } }
+
+  #spark { margin-top: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; color: #fff; background: var(--petrol); }
+  #spark p { color: #bcd8d2; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+  .pair .panel { grid-template-rows: auto 1fr; }
+  .pair .stage { width: min(100%, 420px); justify-self: center; padding: clamp(18px, 3vw, 40px) clamp(18px, 3vw, 40px) 0; }
+  .pair .text { display: flex; flex-direction: column; align-items: start; }
+  .pair .actions { margin-top: auto; }
+  #theme-orb { background: #ffe6ab; transition: background-color 600ms ease, color 400ms ease; }
+  #theme-orb.dark { color: #fff; background: #06292b; }
+  #vinyl { background: var(--signal); }
+  #vinyl .button { color: var(--paper); background: var(--ink); }
+  #vinyl .button[aria-pressed="true"] { color: var(--ink); background: var(--gold); }
+  @media (hover: hover) { #vinyl .button:hover { color: var(--ink); background: var(--gold); } }
+
+  #rocket { margin-top: clamp(56px, 9vw, 128px); padding-inline: clamp(16px, 2.6vw, 36px); display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); align-items: center; color: #fff; background: var(--night); }
+  #rocket h2 { font-size: clamp(2.5rem, 6vw, 5rem); letter-spacing: -0.045em; line-height: 0.98; }
+  #rocket p { margin: 18px 0 26px; max-width: 27rem; color: #bcd8d2; text-wrap: pretty; }
+  #rocket .text { padding-block: clamp(36px, 6vw, 88px); }
+  #rocket .button { color: var(--ink); background: var(--paper); }
+  @media (hover: hover) { #rocket .button:hover { background: var(--gold); } }
+  #rocket .stage { align-self: end; height: clamp(380px, 54vw, 680px); cursor: pointer; }
+
+  /* The inspector: a tool next to the page, not a part of it */
+  .rail { position: fixed; inset: 0 0 0 auto; width: var(--rail); overflow: auto; border-left: 1px solid var(--line); background: var(--paper); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+  .rail summary { padding: 14px 20px; font-weight: 500; font-size: 1rem; list-style: none; }
+  .rail summary::-webkit-details-marker { display: none; }
+  .rail .player { padding: 9px 20px 11px; border-top: 1px solid var(--line); }
+  .rail .row { display: flex; justify-content: space-between; gap: 12px; }
+  .rail .name { font-weight: 700; }
+  .rail .fps { color: var(--ink-soft); }
+  .rail .state { height: 1.5em; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail .state b { font-weight: 500; color: var(--ink); }
+  .bar { height: 3px; margin: 5px 0 8px; border-radius: 2px; background: #dde3dc; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--signal); transform-origin: left; transform: scaleX(0); }
+  .inputs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .input { border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; font: inherit; background: transparent; color: var(--ink); cursor: pointer; }
+  .input[aria-pressed="true"], .input.fired { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .sizes { width: 100%; border-collapse: collapse; }
+  .sizes th, .sizes td { padding: 4px 0; text-align: right; font-weight: 400; }
+  .sizes th:first-child { text-align: left; }
+  .sizes thead { color: var(--ink-soft); }
+  .sizes .sum > * { border-top: 1px solid var(--line); font-weight: 700; }
+  .rail .note { padding: 0 20px 20px; color: var(--ink-soft); }
+  .rail h3 { padding-bottom: 4px; font-size: 0.8125rem; font-weight: 700; }
+
+  @media (min-width: 1101px) { body { padding-right: var(--rail); } .rail summary { pointer-events: none; } }
+  @media (max-width: 1360px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .card .stage { width: min(100%, 340px); align-self: center; } }
+  @media (max-width: 1100px) {
+    body { padding-bottom: 52px; }
+    .rail { inset: auto 0 0; width: auto; max-height: 70vh; border: 0; border-top: 1px solid var(--line); }
+    .rail summary { display: flex; justify-content: space-between; cursor: pointer; }
+    .rail summary::after { content: "Show"; font-weight: 400; color: var(--ink-soft); }
+    .rail[open] summary::after { content: "Hide"; }
+  }
+  @media (max-width: 720px) {
+    .intro, .cards, .pair, #spark, #rocket { grid-template-columns: minmax(0, 1fr); }
+    .card { display: grid; grid-template-columns: 136px minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+    .card .stage { grid-row: 1 / 4; align-self: center; width: auto; padding: 8px 0 8px 10px; }
+    .card h2 { padding: 18px 16px 4px 14px; }
+    .card p { padding: 0 16px 12px 14px; }
+    .card .actions { min-height: 0; padding: 0 16px 18px 14px; }
+    #spark .stage { order: -1; }
+    #rocket .text { padding-bottom: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .button:active { scale: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <h1>Vector motion, open format</h1>
+    <div>
+      <p>Plain JSON files, a ~50 kB WebAssembly player, and a browser studio. Hover a card and move off mid-animation to see pose blending.</p>
+      <div class="actions">
+        <a class="button" href="studio/">Open Studio</a>
+        <a class="plain" href="https://github.com/heggemsnes/rivlet">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="cards" aria-label="Interactive icons">
+    <article class="card" id="compass" style="--field: #d9e3dc">
+      <div class="stage"><rivlet-player src="animations/compass.rivlet.json" hover-target=".card"></rivlet-player></div>
+      <h2>Compass</h2>
+      <p>Hover-driven needle rotation with a trimmed gradient arc.</p>
+      <div class="actions"><a class="plain" href="studio/?open=compass">Open in Studio<span class="unseen">: Compass</span></a></div>
+    </article>
+    <article class="card" id="paper-plane" style="--field: #b5e2d6">
+      <div class="stage"><rivlet-player src="animations/paper-plane.rivlet.json" hover-target=".card"></rivlet-player></div>
+      <h2>Paper plane</h2>
+      <p>Hover tilt, click launch, and a trimmed contrail loop.</p>
+      <div class="actions"><button class="button" type="button" data-fire="clickTrigger">Launch</button><a class="plain" href="studio/?open=paper-plane">Open in Studio<span class="unseen">: Paper plane</span></a></div>
+    </article>
+    <article class="card" id="bell" style="--field: #f9faf6">
+      <div class="stage"><rivlet-player src="animations/bell.rivlet.json" hover-target=".card"></rivlet-player></div>
+      <h2>Bell</h2>
+      <p>Spring swing with an offset clapper pivot and soundwave arcs.</p>
+      <div class="actions"><button class="button" type="button" data-fire="clickTrigger">Ring</button><a class="plain" href="studio/?open=bell">Open in Studio<span class="unseen">: Bell</span></a></div>
+    </article>
+    <article class="card" id="bookmark" style="--field: #ffd3c2">
+      <div class="stage"><rivlet-player src="animations/bookmark.rivlet.json" hover-target=".card"></rivlet-player></div>
+      <h2>Bookmark</h2>
+      <p>Spring anticipation, notch morph, and a persistent saved state.</p>
+      <div class="actions"><button class="button" type="button" data-toggle="saved" aria-pressed="false">Save</button><a class="plain" href="studio/?open=bookmark">Open in Studio<span class="unseen">: Bookmark</span></a></div>
+    </article>
+  </section>
+
+  <section class="panel" id="spark">
+    <div class="text">
+      <h2>State machines in JSON</h2>
+      <p>Hover, click burst, and turbo are inputs defined right inside the file. Every transition blends smoothly from the current pose on screen.</p>
+      <div class="actions"><button class="button" type="button" data-toggle="turbo" aria-pressed="false">Turbo</button><button class="button" type="button" data-fire="clickTrigger">Burst</button><a class="plain" href="studio/?open=spark">Open in Studio<span class="unseen">: Spark</span></a></div>
+    </div>
+    <div class="stage"><rivlet-player src="animations/spark.rivlet.json"></rivlet-player></div>
+  </section>
+
+  <div class="pair">
+    <section class="panel" id="theme-orb">
+      <div class="stage"><rivlet-player src="animations/theme-orb.rivlet.json"></rivlet-player></div>
+      <div class="text">
+        <h2>Path morphing</h2>
+        <p>Click to toggle day and night. One path morphs between circle and crescent while nested ray and star components run on independent clocks.</p>
+        <div class="actions"><button class="button" type="button" data-toggle="isDark" aria-pressed="false">Night</button><a class="plain" href="studio/?open=theme-orb">Open in Studio<span class="unseen">: Theme orb</span></a></div>
+      </div>
+    </section>
+    <section class="panel" id="vinyl">
+      <div class="stage"><rivlet-player src="animations/vinyl.rivlet.json"></rivlet-player></div>
+      <div class="text">
+        <h2>Nested components</h2>
+        <p>Spring-driven tonearm, spinning disc under a clipped sheen, and three equalizer bars reusing one component at different speeds.</p>
+        <div class="actions"><button class="button" type="button" data-toggle="isPlaying" aria-pressed="false">Play</button><a class="plain" href="studio/?open=vinyl">Open in Studio<span class="unseen">: Vinyl</span></a></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<section id="rocket">
+  <div class="text">
+    <h2>Scroll reveal</h2>
+    <p>Triggers with IntersectionObserver 250 ms after entering the viewport. Click the rocket for a thruster boost.</p>
+    <div class="actions"><button class="button" type="button" id="replay">Replay</button><a class="plain" href="studio/?open=rocket">Open in Studio<span class="unseen">: Rocket</span></a><a class="plain" href="animations/rocket.rivlet.json">View JSON</a></div>
+  </div>
+  <div class="stage"><rivlet-player src="animations/rocket.rivlet.json" alignment="bottomCenter" play-when-visible visible-delay="250"></rivlet-player></div>
+</section>
+
+<aside aria-label="Inspector">
+<details class="rail" open>
+  <summary>Inspector</summary>
+  <div id="players"></div>
+  <div class="player">
+    <h3>Download</h3>
+    <table class="sizes">
+      <thead><tr><th scope="col">kB</th><th scope="col">Full</th><th scope="col">Sent</th></tr></thead>
+      <tbody id="sizes"></tbody>
+    </table>
+  </div>
+  <p class="note" id="note"></p>
+</details>
+</aside>
+
+<script type="module">
+  await customElements.whenDefined("rivlet-player");
+  const elements = [...document.querySelectorAll("rivlet-player")];
+
+  // Hover, clicks on the drawings and scrolling come by themselves. The page only adds its buttons.
+  for (const element of elements) {
+    const place = element.closest("article, section");
+    for (const button of place.querySelectorAll("[data-fire]")) button.addEventListener("click", () => element.fire(button.dataset.fire));
+    const toggles = [...place.querySelectorAll("[data-toggle]")];
+    for (const button of toggles) button.addEventListener("click", () => element.setBool(button.dataset.toggle, !element.info?.inputs[button.dataset.toggle]));
+    // A click on the drawing changes the same inputs, so the buttons follow the file and not the click.
+    element.addEventListener("statechange", () => {
+      const { inputs } = element.info;
+      for (const button of toggles) button.setAttribute("aria-pressed", String(inputs[button.dataset.toggle]));
+      if ("isDark" in inputs) place.classList.toggle("dark", inputs.isDark);
+    });
+  }
+
+  const rocket = document.querySelector("#rocket rivlet-player");
+  document.querySelector("#replay").addEventListener("click", () => {
+    rocket.setBool("Visible", false);
+    // It fades first, and is then back below the horizon.
+    setTimeout(() => rocket.setBool("Visible", true), 380);
+  });
+
+  // ── Inspector ──────────────────────────────────────────────────────────────
+
+  const rail = document.querySelector(".rail");
+  if (matchMedia("(max-width: 1100px)").matches) rail.open = false;
+
+  const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+  /** Triggers, and the states they lead to. */
+  const TRIGGERS = { clickTrigger: ["launch", "strike", "burst", "boost"] };
+
+  /** One animation: its state, frame rate, progress, and a button for each input. */
+  function inspect(element) {
+    const box = make("div", "player");
+    const row = make("div", "row");
+    const fps = make("span", "fps");
+    row.append(make("span", "name", element.src.match(/([\w-]+)\.rivlet/)[1]), fps);
+    const state = make("div", "state");
+    const bar = make("div", "bar");
+    const fill = make("i", "");
+    bar.append(fill);
+    const inputs = make("div", "inputs");
+    box.append(row, state, bar, inputs);
+    document.querySelector("#players").append(box);
+
+    const buttons = new Map();
+    let [frames, since] = [0, performance.now()];
+    return () => {
+      const { player, info } = element;
+      if (!info) return;
+      const now = performance.now();
+      if (!player.running) {
+        fps.textContent = "idle";
+        [frames, since] = [player.frames, now];
+      } else if (now - since >= 300) {
+        fps.textContent = `${Math.round(((player.frames - frames) * 1000) / (now - since))} fps`;
+        [frames, since] = [player.frames, now];
+      }
+      state.replaceChildren(make("b", "", info.state), info.blend ? ` ← ${info.blend.from}` : "");
+      fill.style.transform = `scaleX(${info.blend ? info.blend.progress : 0})`;
+      for (const [input, value] of Object.entries(info.inputs)) {
+        let button = buttons.get(input);
+        if (!button) {
+          button = make("button", "input", input);
+          button.type = "button";
+          button.addEventListener("click", () => (input in TRIGGERS ? element.fire(input) : element.setBool(input, !element.info.inputs[input])));
+          buttons.set(input, button);
+          inputs.append(button);
+        }
+        if (input in TRIGGERS) button.classList.toggle("fired", TRIGGERS[input].includes(info.state));
+        else button.setAttribute("aria-pressed", String(value));
+      }
+    };
+  }
+
+  // A slow timer and not every frame, so that the inspector does not keep a resting page awake.
+  const updates = elements.map(inspect);
+  setInterval(() => {
+    if (rail.open && !document.hidden) for (const update of updates) update();
+  }, 100);
+
+  // What the browser measured, so this follows the files.
+  const kb = (bytes) => (bytes / 1000).toFixed(1);
+  const tableRow = (label, [full, sent], className = "") => {
+    const tr = make("tr", className);
+    tr.append(Object.assign(make("th", "", label), { scope: "row" }), make("td", "", kb(full)), make("td", "", kb(sent)));
+    return tr;
+  };
+  await Promise.allSettled(elements.map((element) => element.player.ready));
+  const files = performance.getEntriesByType("resource");
+  const total = (part) => files.filter((f) => f.name.endsWith(part)).reduce((sum, f) => [sum[0] + f.decodedBodySize, sum[1] + f.encodedBodySize], [0, 0]);
+  const parts = [["Engine (wasm)", total("rivlet-player.wasm")], ["Player (js)", total("/rivlet.js")], ["8 animations", total(".rivlet.json")]];
+  document.querySelector("#sizes").append(
+    ...parts.map(([label, sizes]) => tableRow(label, sizes)),
+    tableRow("Total", parts.reduce((s, [, [a, b]]) => [s[0] + a, s[1] + b], [0, 0]), "sum"),
+  );
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.querySelector("#note").textContent = "Reduced motion is enabled, so animations jump straight to their target state.";
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivlet Studio</title>
+<meta name="description" content="Make interactive vector animations in the open Rivlet format.">
+<meta name="theme-color" content="#17171b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rivlet Studio">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header id="toolbar"></header>
+<nav id="layers" aria-label="Layers"></nav>
+<main id="viewport" aria-label="Canvas">
+  <div id="board"></div>
+  <canvas id="canvas"></canvas>
+  <div id="shade"></div>
+  <svg id="handles"></svg>
+  <div id="view-bar"></div>
+  <div id="hud" hidden></div>
+  <p class="drop-note">Drop an SVG or a .rivlet.json file</p>
+</main>
+<aside id="inspector" aria-label="Properties"></aside>
+<section id="bottom" aria-label="Animation">
+  <div id="resize" role="separator" aria-orientation="horizontal" aria-label="Height of the animation panel" tabindex="0"></div>
+  <header><div id="tabs"></div><div id="transport"></div></header>
+  <div id="timeline"></div>
+  <div id="machine" hidden></div>
+</section>
+<div id="toast" role="status"></div>
+<p id="failure" role="alert" hidden></p>
+<input id="file" type="file" accept=".svg,.json,image/svg+xml,application/json" hidden>
+
+<dialog id="svg-dialog" aria-labelledby="svg-title">
+  <form>
+    <h2 id="svg-title">Import SVG</h2>
+    <p>In Figma: right-click a frame, choose Copy as, then Copy as SVG. You can also paste it right on the canvas, or drop a file there.</p>
+    <textarea rows="10" spellcheck="false" aria-label="SVG code" placeholder="&lt;svg viewBox=&quot;0 0 480 480&quot;&gt;…&lt;/svg&gt;"></textarea>
+    <footer>
+      <button type="button" class="quiet" data-choose>Choose a file…</button>
+      <span></span>
+      <button type="button" class="quiet" data-close>Cancel</button>
+      <button type="submit" class="quiet framed" value="new">As new document</button>
+      <button type="submit" class="primary" value="add">Add to document</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="code-dialog" aria-labelledby="code-title"></dialog>
+</body>
+</html>

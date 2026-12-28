@@ -1,0 +1,751 @@
+{
+  "version": 1,
+  "name": "Rocket",
+  "artboard": {"width": 400, "height": 440, "background": "#0a2f31"},
+  "components": [
+    {
+      "id": "plume",
+      "name": "Plume",
+      "width": 60,
+      "height": 100,
+      "nodes": [
+        {
+          "id": "outer",
+          "type": "path",
+          "d": "M-24 0C-30 32.76 -8.4 54.6 0 78C8.4 54.6 30 32.76 24 0Z",
+          "fill": {
+            "type": "linearGradient",
+            "x1": 0,
+            "y1": 0,
+            "x2": 0,
+            "y2": 86,
+            "stops": [
+              {"offset": 0, "color": "#ffc23a"},
+              {"offset": 0.45, "color": "#ff8a2b"},
+              {"offset": 1, "color": "#ff5126"}
+            ]
+          }
+        },
+        {
+          "id": "inner",
+          "type": "path",
+          "d": "M-12 0C-15 17.64 -4.2 29.4 0 42C4.2 29.4 15 17.64 12 0Z",
+          "fill": "#fff3cf"
+        }
+      ],
+      "timelines": [
+        {
+          "id": "burn",
+          "durationMs": 460,
+          "loop": "loop",
+          "tracks": [
+            {
+              "nodeId": "outer",
+              "property": "d",
+              "keyframes": [
+                {
+                  "t": 0,
+                  "value": "M-24 0C-30 32.76 -8.4 54.6 0 78C8.4 54.6 30 32.76 24 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {
+                  "t": 110,
+                  "value": "M-22.080000000000002 0C-27.6 38 -3.73 63.34 4 90.47999999999999C11.73 63.34 27.6 38 22.080000000000002 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {
+                  "t": 230,
+                  "value": "M-24.96 0C-31.200000000000003 28.83 -11.74 48.05 -3 68.64C5.74 48.05 31.200000000000003 28.83 24.96 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {
+                  "t": 340,
+                  "value": "M-22.799999999999997 0C-28.499999999999996 35.38 -11.98 58.97 -4 84.24000000000001C3.98 58.97 28.499999999999996 35.38 22.799999999999997 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {"t": 460, "value": "M-24 0C-30 32.76 -8.4 54.6 0 78C8.4 54.6 30 32.76 24 0Z"}
+              ]
+            },
+            {
+              "nodeId": "inner",
+              "property": "d",
+              "keyframes": [
+                {
+                  "t": 0,
+                  "value": "M-12 0C-15 17.64 -4.2 29.4 0 42C4.2 29.4 15 17.64 12 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {
+                  "t": 110,
+                  "value": "M-11.040000000000001 0C-13.8 20.46 0.14 34.1 4 48.72C7.86 34.1 13.8 20.46 11.040000000000001 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {
+                  "t": 230,
+                  "value": "M-12.48 0C-15.600000000000001 15.52 -7.37 25.87 -3 36.96C1.37 25.87 15.600000000000001 15.52 12.48 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {
+                  "t": 340,
+                  "value": "M-11.399999999999999 0C-14.249999999999998 19.05 -7.99 31.75 -4 45.36C-0.01 31.75 14.249999999999998 19.05 11.399999999999999 0Z",
+                  "ease": {"cubicBezier": [0.37,0,0.63,1]}
+                },
+                {"t": 460, "value": "M-12 0C-15 17.64 -4.2 29.4 0 42C4.2 29.4 15 17.64 12 0Z"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "star",
+      "name": "Star",
+      "width": 24,
+      "height": 24,
+      "nodes": [
+        {
+          "id": "shape",
+          "type": "path",
+          "d": "M0 -12L2.12 -2.12L12 0L2.12 2.12L0 12L-2.12 2.12L-12 0L-2.12 -2.12Z",
+          "fill": "#f6f7f2"
+        }
+      ],
+      "timelines": [
+        {
+          "id": "twinkle",
+          "durationMs": 2400,
+          "loop": "loop",
+          "tracks": [
+            {
+              "nodeId": "shape",
+              "property": "scaleX",
+              "keyframes": [
+                {"t": 0, "value": 0.6, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 900, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 2400, "value": 0.6}
+              ]
+            },
+            {
+              "nodeId": "shape",
+              "property": "scaleY",
+              "keyframes": [
+                {"t": 0, "value": 0.6, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 900, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 2400, "value": 0.6}
+              ]
+            },
+            {
+              "nodeId": "shape",
+              "property": "opacity",
+              "keyframes": [
+                {"t": 0, "value": 0.45, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 900, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+                {"t": 2400, "value": 0.45}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "sky",
+      "type": "group",
+      "transform": {"pivotX": 200, "pivotY": 200},
+      "opacity": 0,
+      "children": [
+        {
+          "id": "star-1",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 70, "y": 92, "scaleX": 1, "scaleY": 1},
+          "timeOffsetMs": 0,
+          "speed": 0.75
+        },
+        {
+          "id": "star-2",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 330, "y": 70, "scaleX": 0.8, "scaleY": 0.8},
+          "timeOffsetMs": 610,
+          "speed": 0.93
+        },
+        {
+          "id": "star-3",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 348, "y": 206, "scaleX": 1.15, "scaleY": 1.15},
+          "timeOffsetMs": 1220,
+          "speed": 1.11
+        },
+        {
+          "id": "star-4",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 54, "y": 226, "scaleX": 0.7, "scaleY": 0.7},
+          "timeOffsetMs": 1830,
+          "speed": 1.29
+        },
+        {
+          "id": "star-5",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 118, "y": 42, "scaleX": 0.55, "scaleY": 0.55},
+          "timeOffsetMs": 2440,
+          "speed": 0.75
+        },
+        {
+          "id": "star-6",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 292, "y": 146, "scaleX": 0.5, "scaleY": 0.5},
+          "timeOffsetMs": 3050,
+          "speed": 0.93
+        },
+        {
+          "id": "star-7",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 92, "y": 314, "scaleX": 0.8, "scaleY": 0.8},
+          "timeOffsetMs": 3660,
+          "speed": 1.11
+        },
+        {
+          "id": "star-8",
+          "type": "instance",
+          "componentId": "star",
+          "transform": {"x": 322, "y": 306, "scaleX": 0.6, "scaleY": 0.6},
+          "timeOffsetMs": 4270,
+          "speed": 1.29
+        }
+      ]
+    },
+    {
+      "id": "streaks",
+      "type": "group",
+      "children": [
+        {
+          "id": "streak-1",
+          "type": "path",
+          "d": "M84 130V204",
+          "stroke": {"color": "#9fdfd0", "width": 4, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "streak-2",
+          "type": "path",
+          "d": "M128 88V140",
+          "stroke": {"color": "#ffc23a", "width": 4, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "streak-3",
+          "type": "path",
+          "d": "M276 72V138",
+          "stroke": {"color": "#9fdfd0", "width": 4, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "streak-4",
+          "type": "path",
+          "d": "M318 150V234",
+          "stroke": {"color": "#ffc23a", "width": 4, "cap": "round", "join": "round", "trimEnd": 0}
+        }
+      ]
+    },
+    {
+      "id": "planet",
+      "type": "group",
+      "transform": {"y": 90},
+      "children": [
+        {
+          "id": "air",
+          "type": "circle",
+          "cx": 200,
+          "cy": 588,
+          "r": 238,
+          "fill": {
+            "type": "radialGradient",
+            "cx": 200,
+            "cy": 588,
+            "r": 238,
+            "stops": [{"offset": 0.86, "color": "#14857caa"}, {"offset": 1, "color": "#14857c00"}]
+          }
+        },
+        {"id": "ground", "type": "circle", "cx": 200, "cy": 588, "r": 206, "fill": "#14857c"},
+        {
+          "id": "shore",
+          "type": "path",
+          "d": "M112 440C116 420 140 412 158 419C178 427 184 408 206 412C230 416 226 440 226 440Z",
+          "fill": "#0f6e68"
+        },
+        {
+          "id": "horizon",
+          "type": "circle",
+          "cx": 200,
+          "cy": 588,
+          "r": 205,
+          "stroke": {"color": "#9fdfd0", "width": 3}
+        }
+      ]
+    },
+    {
+      "id": "rocket",
+      "type": "group",
+      "transform": {"pivotX": 200, "pivotY": 220},
+      "children": [
+        {
+          "id": "glow",
+          "type": "circle",
+          "cx": 200,
+          "cy": 306,
+          "r": 92,
+          "fill": {
+            "type": "radialGradient",
+            "cx": 200,
+            "cy": 306,
+            "r": 92,
+            "stops": [
+              {"offset": 0, "color": "#ff9a3dcc"},
+              {"offset": 0.4, "color": "#ff6a2b55"},
+              {"offset": 1, "color": "#ff512600"}
+            ]
+          },
+          "transform": {"pivotX": 200, "pivotY": 306}
+        },
+        {
+          "id": "thrust",
+          "type": "group",
+          "transform": {"x": 200, "y": 288},
+          "children": [{"id": "plume", "type": "instance", "componentId": "plume"}]
+        },
+        {"id": "fin-left", "type": "path", "d": "M158 196C132 212 116 240 116 286L168 266Z", "fill": "#ff5126"},
+        {
+          "id": "fin-right",
+          "type": "path",
+          "d": "M158 196C132 212 116 240 116 286L168 266Z",
+          "fill": "#d63a14",
+          "transform": {"scaleX": -1, "pivotX": 200}
+        },
+        {"id": "nozzle", "type": "path", "d": "M178 272H222L228 292H172Z", "fill": "#2b3a38"},
+        {
+          "id": "hull",
+          "type": "group",
+          "clipPath": "M200 78C232 108 246 152 246 196C246 228 240 254 232 276H168C160 254 154 228 154 196C154 152 168 108 200 78Z",
+          "children": [
+            {
+              "id": "hull-lit",
+              "type": "path",
+              "d": "M200 78C232 108 246 152 246 196C246 228 240 254 232 276H168C160 254 154 228 154 196C154 152 168 108 200 78Z",
+              "fill": "#f6f7f2"
+            },
+            {"id": "hull-shade", "type": "rect", "x": 212, "y": 60, "w": 50, "h": 230, "fill": "#d3dbd4"},
+            {"id": "nose", "type": "path", "d": "M140 60H260V124C224 136 176 136 140 124Z", "fill": "#ff5126"},
+            {
+              "id": "nose-shade",
+              "type": "path",
+              "d": "M212 60H260V124C246 128.600 230 131.500 212 132.500Z",
+              "fill": "#d63a14"
+            },
+            {"id": "belt", "type": "rect", "x": 140, "y": 244, "w": 120, "h": 12, "fill": "#ffc23a"}
+          ]
+        },
+        {
+          "id": "fin-middle",
+          "type": "path",
+          "d": "M200 214C208 230 209 262 206 290H194C191 262 192 230 200 214Z",
+          "fill": "#d63a14"
+        },
+        {"id": "porthole-frame", "type": "circle", "cx": 200, "cy": 172, "r": 27, "fill": "#14211f"},
+        {
+          "id": "porthole",
+          "type": "group",
+          "clipPath": {"type": "circle", "cx": 200, "cy": 172, "r": 20},
+          "children": [
+            {
+              "id": "glass",
+              "type": "circle",
+              "cx": 200,
+              "cy": 172,
+              "r": 20,
+              "fill": {
+                "type": "radialGradient",
+                "cx": 200,
+                "cy": 172,
+                "r": 24,
+                "stops": [{"offset": 0, "color": "#2aa79b"}, {"offset": 1, "color": "#0b3b3c"}]
+              }
+            },
+            {
+              "id": "glint",
+              "type": "rect",
+              "x": 195,
+              "y": 138,
+              "w": 10,
+              "h": 68,
+              "fill": "#ffffff80",
+              "transform": {"x": -13, "rotation": 28, "pivotX": 200, "pivotY": 172}
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "timelines": [
+    {
+      "id": "hidden",
+      "durationMs": 1,
+      "loop": "once",
+      "tracks": [
+        {"nodeId": "rocket", "property": "y", "keyframes": [{"t": 0, "value": 460}]},
+        {"nodeId": "rocket", "property": "opacity", "keyframes": [{"t": 0, "value": 0}]}
+      ]
+    },
+    {
+      "id": "enter",
+      "durationMs": 1900,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "sky",
+          "property": "opacity",
+          "keyframes": [{"t": 0, "value": 0, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 700, "value": 1}]
+        },
+        {
+          "nodeId": "planet",
+          "property": "y",
+          "keyframes": [{"t": 0, "value": 90, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 1100, "value": 0}]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "y",
+          "keyframes": [{"t": 120, "value": 460, "ease": {"spring": {"stiffness": 34, "damping": 7.4}}}, {"t": 1900, "value": 0}]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "rotation",
+          "keyframes": [{"t": 120, "value": -9, "ease": {"spring": {"stiffness": 46, "damping": 6}}}, {"t": 1900, "value": 0}]
+        },
+        {"nodeId": "thrust", "property": "scaleX", "keyframes": [{"t": 0, "value": 0.86}]},
+        {
+          "nodeId": "thrust",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 120, "value": 1.6, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 900, "value": 1.35, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1700, "value": 0.85}
+          ]
+        },
+        {
+          "nodeId": "glow",
+          "property": "scaleX",
+          "keyframes": [{"t": 120, "value": 1.3, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 1700, "value": 0.9}]
+        },
+        {
+          "nodeId": "glow",
+          "property": "scaleY",
+          "keyframes": [{"t": 120, "value": 1.3, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 1700, "value": 0.9}]
+        },
+        {
+          "nodeId": "glint",
+          "property": "x",
+          "keyframes": [
+            {"t": 1100, "value": -34, "ease": {"cubicBezier": [0.65,0,0.35,1]}},
+            {"t": 1700, "value": 34, "ease": "hold"},
+            {"t": 1890, "value": -13}
+          ]
+        },
+        {
+          "nodeId": "streak-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 180, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 520, "value": 1}]
+        },
+        {
+          "nodeId": "streak-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 340, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 840, "value": 1}]
+        },
+        {
+          "nodeId": "streak-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 250, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 590, "value": 1}]
+        },
+        {
+          "nodeId": "streak-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 410, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 910, "value": 1}]
+        },
+        {
+          "nodeId": "streak-3",
+          "property": "trimEnd",
+          "keyframes": [{"t": 320, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 660, "value": 1}]
+        },
+        {
+          "nodeId": "streak-3",
+          "property": "trimStart",
+          "keyframes": [{"t": 480, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 980, "value": 1}]
+        },
+        {
+          "nodeId": "streak-4",
+          "property": "trimEnd",
+          "keyframes": [{"t": 390, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 730, "value": 1}]
+        },
+        {
+          "nodeId": "streak-4",
+          "property": "trimStart",
+          "keyframes": [{"t": 550, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 1050, "value": 1}]
+        }
+      ]
+    },
+    {
+      "id": "orbit",
+      "durationMs": 5200,
+      "loop": "loop",
+      "tracks": [
+        {"nodeId": "sky", "property": "opacity", "keyframes": [{"t": 0, "value": 1}]},
+        {
+          "nodeId": "planet",
+          "property": "y",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 2600, "value": 3, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "y",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 2600, "value": -13, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1300, "value": 2.6, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 3900, "value": -2.6, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "x",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1300, "value": 4, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 3900, "value": -4, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0}
+          ]
+        },
+        {"nodeId": "thrust", "property": "scaleX", "keyframes": [{"t": 0, "value": 0.86}]},
+        {
+          "nodeId": "thrust",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 0.85, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1700, "value": 0.98, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 3500, "value": 0.8, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0.85}
+          ]
+        },
+        {
+          "nodeId": "glow",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 0.9, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 2600, "value": 1.05, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0.9}
+          ]
+        },
+        {
+          "nodeId": "glow",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 0.9, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 2600, "value": 1.05, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 5200, "value": 0.9}
+          ]
+        },
+        {
+          "nodeId": "glint",
+          "property": "x",
+          "keyframes": [
+            {"t": 2500, "value": -13, "ease": {"cubicBezier": [0.65,0,0.35,1]}},
+            {"t": 3300, "value": 34, "ease": "hold"},
+            {"t": 3310, "value": -34, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 3900, "value": -13}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "boost",
+      "durationMs": 1500,
+      "loop": "once",
+      "tracks": [
+        {"nodeId": "sky", "property": "opacity", "keyframes": [{"t": 0, "value": 1}]},
+        {
+          "nodeId": "sky",
+          "property": "y",
+          "keyframes": [
+            {"t": 160, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 520, "value": 26, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1500, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "planet",
+          "property": "y",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 160, "value": -6, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 560, "value": 34, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1500, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "y",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 170, "value": 20, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 470, "value": -44, "ease": {"spring": {"stiffness": 95, "damping": 9}}},
+            {"t": 1500, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 170, "value": 0.94, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 380, "value": 1.05, "ease": {"spring": {"stiffness": 200, "damping": 11}}},
+            {"t": 1300, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "rocket",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 170, "value": 1.05, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 380, "value": 0.965, "ease": {"spring": {"stiffness": 200, "damping": 11}}},
+            {"t": 1300, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "thrust",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 0.85, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 160, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 340, "value": 1.75, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 760, "value": 1.4, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1500, "value": 0.85}
+          ]
+        },
+        {
+          "nodeId": "thrust",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 0.86, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 160, "value": 0.95, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 340, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1500, "value": 0.86}
+          ]
+        },
+        {
+          "nodeId": "glow",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 0.9, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 160, "value": 0.75, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 340, "value": 1.7, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1500, "value": 0.9}
+          ]
+        },
+        {
+          "nodeId": "glow",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 0.9, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 160, "value": 0.75, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 340, "value": 1.7, "ease": {"cubicBezier": [0.37,0,0.63,1]}},
+            {"t": 1500, "value": 0.9}
+          ]
+        },
+        {
+          "nodeId": "streak-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 180, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 440, "value": 1}]
+        },
+        {
+          "nodeId": "streak-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 300, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 760, "value": 1}]
+        },
+        {
+          "nodeId": "streak-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 230, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 490, "value": 1}]
+        },
+        {
+          "nodeId": "streak-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 350, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 810, "value": 1}]
+        },
+        {
+          "nodeId": "streak-3",
+          "property": "trimEnd",
+          "keyframes": [{"t": 280, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 540, "value": 1}]
+        },
+        {
+          "nodeId": "streak-3",
+          "property": "trimStart",
+          "keyframes": [{"t": 400, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 860, "value": 1}]
+        },
+        {
+          "nodeId": "streak-4",
+          "property": "trimEnd",
+          "keyframes": [{"t": 330, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 590, "value": 1}]
+        },
+        {
+          "nodeId": "streak-4",
+          "property": "trimStart",
+          "keyframes": [{"t": 450, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 910, "value": 1}]
+        }
+      ]
+    }
+  ],
+  "stateMachine": {
+    "inputs": [{"name": "Visible", "type": "bool", "default": false}, {"name": "clickTrigger", "type": "trigger"}],
+    "initialState": "hidden",
+    "states": [
+      {"id": "hidden", "timelineId": "hidden"},
+      {"id": "enter", "timelineId": "enter"},
+      {"id": "orbit", "timelineId": "orbit"},
+      {"id": "boost", "timelineId": "boost"}
+    ],
+    "transitions": [
+      {
+        "from": "hidden",
+        "to": "enter",
+        "conditions": [{"input": "Visible", "op": "eq", "value": true}],
+        "blendMs": 0
+      },
+      {"from": "enter", "to": "orbit", "conditions": [], "blendMs": 0, "exitTime": 1},
+      {"from": "orbit", "to": "boost", "conditions": [{"input": "clickTrigger", "op": "triggered"}], "blendMs": 110},
+      {
+        "from": "boost",
+        "to": "boost",
+        "conditions": [{"input": "clickTrigger", "op": "triggered"}],
+        "blendMs": 160,
+        "exitTime": 0.5
+      },
+      {"from": "boost", "to": "orbit", "conditions": [], "blendMs": 0, "exitTime": 1},
+      {"from": "*", "to": "hidden", "conditions": [{"input": "Visible", "op": "eq", "value": false}], "blendMs": 320}
+    ]
+  }
+}

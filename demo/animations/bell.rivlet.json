@@ -1,0 +1,448 @@
+{
+  "version": 1,
+  "name": "Bell",
+  "artboard": {"width": 320, "height": 320},
+  "nodes": [
+    {
+      "id": "sound",
+      "type": "group",
+      "children": [
+        {
+          "id": "sound-left-1",
+          "type": "path",
+          "d": "M58.49 199.33C51.58 184.51 48 168.35 48 152C48 135.65 51.58 119.49 58.49 104.67",
+          "stroke": {"color": "#14857c", "width": 8, "cap": "round", "join": "round", "trimStart": 0.5, "trimEnd": 0.5}
+        },
+        {
+          "id": "sound-right-1",
+          "type": "path",
+          "d": "M261.51 104.67C268.42 119.49 272 135.65 272 152C272 168.35 268.42 184.51 261.51 199.33",
+          "stroke": {"color": "#14857c", "width": 8, "cap": "round", "join": "round", "trimStart": 0.5, "trimEnd": 0.5}
+        },
+        {
+          "id": "sound-left-2",
+          "type": "path",
+          "d": "M42.8 216.96C31.78 197.09 26 174.73 26 152C26 129.27 31.78 106.91 42.8 87.04",
+          "stroke": {"color": "#9fdfd0", "width": 8, "cap": "round", "join": "round", "trimStart": 0.5, "trimEnd": 0.5}
+        },
+        {
+          "id": "sound-right-2",
+          "type": "path",
+          "d": "M277.2 87.04C288.22 106.91 294 129.27 294 152C294 174.73 288.22 197.09 277.2 216.96",
+          "stroke": {"color": "#9fdfd0", "width": 8, "cap": "round", "join": "round", "trimStart": 0.5, "trimEnd": 0.5}
+        }
+      ]
+    },
+    {
+      "id": "bell",
+      "type": "group",
+      "transform": {"pivotX": 160, "pivotY": 74},
+      "children": [
+        {
+          "id": "clapper",
+          "type": "group",
+          "transform": {"pivotX": 160, "pivotY": 120},
+          "children": [
+            {
+              "id": "rod",
+              "type": "path",
+              "d": "M160 150V226",
+              "stroke": {"color": "#14211f", "width": 7, "cap": "round", "join": "round"}
+            },
+            {"id": "ball", "type": "circle", "cx": 160, "cy": 236, "r": 17, "fill": "#14211f"}
+          ]
+        },
+        {"id": "handle", "type": "circle", "cx": 160, "cy": 72, "r": 13, "stroke": {"color": "#14211f", "width": 9}},
+        {
+          "id": "shell",
+          "type": "group",
+          "clipPath": "M160 82C121 82 106 111 106 146V172C106 193 96 201 87 214H233C224 201 214 193 214 172V146C214 111 199 82 160 82Z",
+          "children": [
+            {
+              "id": "shell-lit",
+              "type": "path",
+              "d": "M160 82C121 82 106 111 106 146V172C106 193 96 201 87 214H233C224 201 214 193 214 172V146C214 111 199 82 160 82Z",
+              "fill": "#ffc23a"
+            },
+            {"id": "shell-shade", "type": "rect", "x": 172, "y": 76, "w": 70, "h": 144, "fill": "#f2a51d"},
+            {
+              "id": "shine",
+              "type": "path",
+              "d": "M127 178V146C127 125 134 112 147 106",
+              "stroke": {"color": "#fff0c2", "width": 9, "cap": "round", "join": "round"}
+            }
+          ]
+        },
+        {"id": "rim", "type": "rect", "x": 76, "y": 206, "w": 168, "h": 17, "rx": 8.5, "fill": "#14211f"}
+      ]
+    },
+    {
+      "id": "pulse",
+      "type": "circle",
+      "cx": 214,
+      "cy": 98,
+      "r": 20,
+      "opacity": 0,
+      "transform": {"pivotX": 214, "pivotY": 98},
+      "stroke": {"color": "#ff5126", "width": 5}
+    },
+    {
+      "id": "dot",
+      "type": "circle",
+      "cx": 214,
+      "cy": 98,
+      "r": 19,
+      "fill": "#ff5126",
+      "transform": {"pivotX": 214, "pivotY": 98}
+    }
+  ],
+  "timelines": [
+    {
+      "id": "ring",
+      "durationMs": 1700,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "bell",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 130, "value": 13, "ease": {"spring": {"stiffness": 230, "damping": 4.4}}},
+            {"t": 1700, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "clapper",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 40, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 190, "value": -17, "ease": {"spring": {"stiffness": 200, "damping": 3.6}}},
+            {"t": 1700, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "sound-left-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 170, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 470, "value": 0.1}]
+        },
+        {
+          "nodeId": "sound-left-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 170, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 470, "value": 0.9}]
+        },
+        {
+          "nodeId": "sound-left-1",
+          "property": "opacity",
+          "keyframes": [{"t": 430, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 790, "value": 0}]
+        },
+        {
+          "nodeId": "sound-right-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 170, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 470, "value": 0.1}]
+        },
+        {
+          "nodeId": "sound-right-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 170, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 470, "value": 0.9}]
+        },
+        {
+          "nodeId": "sound-right-1",
+          "property": "opacity",
+          "keyframes": [{"t": 430, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 790, "value": 0}]
+        },
+        {
+          "nodeId": "sound-left-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 280, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 580, "value": 0.1}]
+        },
+        {
+          "nodeId": "sound-left-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 280, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 580, "value": 0.9}]
+        },
+        {
+          "nodeId": "sound-left-2",
+          "property": "opacity",
+          "keyframes": [{"t": 540, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 900, "value": 0}]
+        },
+        {
+          "nodeId": "sound-right-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 280, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 580, "value": 0.1}]
+        },
+        {
+          "nodeId": "sound-right-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 280, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 580, "value": 0.9}]
+        },
+        {
+          "nodeId": "sound-right-2",
+          "property": "opacity",
+          "keyframes": [{"t": 540, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 900, "value": 0}]
+        },
+        {
+          "nodeId": "dot",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 120, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 240, "value": 1.22, "ease": {"spring": {"stiffness": 300, "damping": 12}}},
+            {"t": 900, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "dot",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 120, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 240, "value": 1.22, "ease": {"spring": {"stiffness": 300, "damping": 12}}},
+            {"t": 900, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "opacity",
+          "keyframes": [
+            {"t": 180, "value": 0, "ease": "hold"},
+            {"t": 190, "value": 0.9, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 820, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "scaleX",
+          "keyframes": [{"t": 180, "value": 0.8, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 820, "value": 2.1}]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "scaleY",
+          "keyframes": [{"t": 180, "value": 0.8, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 820, "value": 2.1}]
+        }
+      ]
+    },
+    {
+      "id": "strike",
+      "durationMs": 1900,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "bell",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 110, "value": -23, "ease": {"spring": {"stiffness": 260, "damping": 4}}},
+            {"t": 1900, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "clapper",
+          "property": "rotation",
+          "keyframes": [
+            {"t": 30, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 170, "value": 30, "ease": {"spring": {"stiffness": 215, "damping": 3.2}}},
+            {"t": 1900, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "bell",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 90, "value": 0.93, "ease": {"spring": {"stiffness": 340, "damping": 11}}},
+            {"t": 800, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "bell",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 90, "value": 1.05, "ease": {"spring": {"stiffness": 340, "damping": 11}}},
+            {"t": 800, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "sound-left-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 110, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 410, "value": 0}]
+        },
+        {
+          "nodeId": "sound-left-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 110, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 410, "value": 1}]
+        },
+        {
+          "nodeId": "sound-left-1",
+          "property": "opacity",
+          "keyframes": [{"t": 370, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 730, "value": 0}]
+        },
+        {
+          "nodeId": "sound-right-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 110, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 410, "value": 0}]
+        },
+        {
+          "nodeId": "sound-right-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 110, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 410, "value": 1}]
+        },
+        {
+          "nodeId": "sound-right-1",
+          "property": "opacity",
+          "keyframes": [{"t": 370, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 730, "value": 0}]
+        },
+        {
+          "nodeId": "sound-left-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 220, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 520, "value": 0}]
+        },
+        {
+          "nodeId": "sound-left-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 520, "value": 1}]
+        },
+        {
+          "nodeId": "sound-left-2",
+          "property": "opacity",
+          "keyframes": [{"t": 480, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 840, "value": 0}]
+        },
+        {
+          "nodeId": "sound-right-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 220, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 520, "value": 0}]
+        },
+        {
+          "nodeId": "sound-right-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0.5, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 520, "value": 1}]
+        },
+        {
+          "nodeId": "sound-right-2",
+          "property": "opacity",
+          "keyframes": [{"t": 480, "value": 1, "ease": {"cubicBezier": [0.37,0,0.63,1]}}, {"t": 840, "value": 0}]
+        },
+        {
+          "nodeId": "dot",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 60, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 170, "value": 1.45, "ease": {"spring": {"stiffness": 280, "damping": 10}}},
+            {"t": 1000, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "dot",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 60, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 170, "value": 1.45, "ease": {"spring": {"stiffness": 280, "damping": 10}}},
+            {"t": 1000, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "opacity",
+          "keyframes": [
+            {"t": 110, "value": 0, "ease": "hold"},
+            {"t": 120, "value": 0.9, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 750, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "scaleX",
+          "keyframes": [{"t": 110, "value": 0.8, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 750, "value": 2.1}]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "scaleY",
+          "keyframes": [{"t": 110, "value": 0.8, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 750, "value": 2.1}]
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "durationMs": 1800,
+      "loop": "loop",
+      "tracks": [
+        {
+          "nodeId": "pulse",
+          "property": "opacity",
+          "keyframes": [
+            {"t": 500, "value": 0, "ease": "hold"},
+            {"t": 510, "value": 0.9, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 1140, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "scaleX",
+          "keyframes": [{"t": 500, "value": 0.8, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 1140, "value": 2.1}]
+        },
+        {
+          "nodeId": "pulse",
+          "property": "scaleY",
+          "keyframes": [{"t": 500, "value": 0.8, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 1140, "value": 2.1}]
+        },
+        {
+          "nodeId": "dot",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 420, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 540, "value": 1.12, "ease": {"spring": {"stiffness": 280, "damping": 13}}},
+            {"t": 1200, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "dot",
+          "property": "scaleY",
+          "keyframes": [
+            {"t": 420, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 540, "value": 1.12, "ease": {"spring": {"stiffness": 280, "damping": 13}}},
+            {"t": 1200, "value": 1}
+          ]
+        }
+      ]
+    }
+  ],
+  "stateMachine": {
+    "inputs": [{"name": "isHovered", "type": "bool", "default": false}, {"name": "clickTrigger", "type": "trigger"}],
+    "initialState": "idle",
+    "states": [
+      {"id": "idle"},
+      {"id": "ring", "timelineId": "ring"},
+      {"id": "strike", "timelineId": "strike"},
+      {"id": "waiting", "timelineId": "waiting"}
+    ],
+    "transitions": [
+      {"from": "strike", "to": "strike", "conditions": [{"input": "clickTrigger", "op": "triggered"}], "blendMs": 90},
+      {"from": "*", "to": "strike", "conditions": [{"input": "clickTrigger", "op": "triggered"}], "blendMs": 70},
+      {
+        "from": "idle",
+        "to": "ring",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": true}],
+        "blendMs": 60
+      },
+      {
+        "from": "ring",
+        "to": "idle",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": false}],
+        "blendMs": 420
+      },
+      {"from": "ring", "to": "waiting", "conditions": [], "blendMs": 0, "exitTime": 1},
+      {
+        "from": "waiting",
+        "to": "idle",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": false}],
+        "blendMs": 260
+      },
+      {
+        "from": "strike",
+        "to": "waiting",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": true}],
+        "blendMs": 0,
+        "exitTime": 1
+      },
+      {"from": "strike", "to": "idle", "conditions": [], "blendMs": 0, "exitTime": 1}
+    ]
+  }
+}

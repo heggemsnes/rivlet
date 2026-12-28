@@ -1,0 +1,475 @@
+{
+  "version": 1,
+  "name": "Bookmark",
+  "artboard": {"width": 320, "height": 320},
+  "nodes": [
+    {
+      "id": "sparks",
+      "type": "group",
+      "children": [
+        {
+          "id": "spark-1",
+          "type": "path",
+          "d": "M193.37 55.29L205.12 19.15",
+          "stroke": {"color": "#ff5126", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-2",
+          "type": "path",
+          "d": "M250.61 92.17L270.03 78.06",
+          "stroke": {"color": "#ffc23a", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-3",
+          "type": "path",
+          "d": "M268 158L306 158",
+          "stroke": {"color": "#14857c", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-4",
+          "type": "path",
+          "d": "M250.61 223.83L270.03 237.94",
+          "stroke": {"color": "#ff5126", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-5",
+          "type": "path",
+          "d": "M193.37 260.71L205.12 296.85",
+          "stroke": {"color": "#ffc23a", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-6",
+          "type": "path",
+          "d": "M125.39 264.52L117.97 287.34",
+          "stroke": {"color": "#14857c", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-7",
+          "type": "path",
+          "d": "M72.63 221.48L41.88 243.82",
+          "stroke": {"color": "#ff5126", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-8",
+          "type": "path",
+          "d": "M48 158L24 158",
+          "stroke": {"color": "#ffc23a", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-9",
+          "type": "path",
+          "d": "M72.63 94.52L41.88 72.18",
+          "stroke": {"color": "#14857c", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        },
+        {
+          "id": "spark-10",
+          "type": "path",
+          "d": "M125.39 51.48L117.97 28.66",
+          "stroke": {"color": "#ff5126", "width": 8, "cap": "round", "join": "round", "trimEnd": 0}
+        }
+      ]
+    },
+    {
+      "id": "tag",
+      "type": "group",
+      "transform": {"pivotX": 160, "pivotY": 66},
+      "children": [
+        {
+          "id": "ribbon",
+          "type": "path",
+          "d": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 204L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z",
+          "fill": "#f6f7f2",
+          "stroke": {"color": "#14211f", "width": 13, "join": "round"}
+        },
+        {
+          "id": "tick",
+          "type": "path",
+          "d": "M133 138L152 157L188 119",
+          "stroke": {"color": "#f6f7f2", "width": 13, "cap": "round", "join": "round", "trimEnd": 0}
+        }
+      ]
+    },
+    {
+      "id": "press",
+      "type": "group",
+      "opacity": 0,
+      "children": [
+        {"id": "press-on", "type": "rect", "x": 0, "y": 0, "w": 320, "h": 320, "fill": "#14211f"},
+        {
+          "id": "press-off",
+          "type": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 320,
+          "h": 320,
+          "fill": "#14211f",
+          "transform": {"x": 1000000}
+        }
+      ]
+    }
+  ],
+  "timelines": [
+    {
+      "id": "hover",
+      "durationMs": 700,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "ribbon",
+          "property": "d",
+          "keyframes": [
+            {
+              "t": 0,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 204L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z",
+              "ease": {"spring": {"stiffness": 260, "damping": 11}}
+            },
+            {
+              "t": 700,
+              "value": "M120 64H200C210 64 218 72 218 82C212 140.67 212 199.33 218 258L160 192L102 258C108 199.33 108 140.67 102 82C102 72 110 64 120 64Z"
+            }
+          ]
+        },
+        {
+          "nodeId": "tag",
+          "property": "y",
+          "keyframes": [{"t": 0, "value": 0, "ease": {"spring": {"stiffness": 260, "damping": 13}}}, {"t": 700, "value": -5}]
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "durationMs": 1150,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "ribbon",
+          "property": "d",
+          "keyframes": [
+            {
+              "t": 0,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 204L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z",
+              "ease": {"cubicBezier": [0.22,1,0.36,1]}
+            },
+            {
+              "t": 130,
+              "value": "M120 64H200C210 64 218 72 218 82C225 128.67 225 175.33 218 222L160 208L102 222C95 175.33 95 128.67 102 82C102 72 110 64 120 64Z",
+              "ease": {"cubicBezier": [0.22,1,0.36,1]}
+            },
+            {
+              "t": 280,
+              "value": "M120 64H200C210 64 218 72 218 82C205 146.67 205 211.33 218 276L160 186L102 276C115 211.33 115 146.67 102 82C102 72 110 64 120 64Z",
+              "ease": {"spring": {"stiffness": 300, "damping": 11}}
+            },
+            {
+              "t": 1150,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 208L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z"
+            }
+          ]
+        },
+        {
+          "nodeId": "ribbon",
+          "property": "fillColor",
+          "keyframes": [{"t": 110, "value": "#f6f7f2", "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 260, "value": "#ff5126"}]
+        },
+        {
+          "nodeId": "ribbon",
+          "property": "strokeColor",
+          "keyframes": [{"t": 110, "value": "#14211f", "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 260, "value": "#ff5126"}]
+        },
+        {
+          "nodeId": "tag",
+          "property": "y",
+          "keyframes": [
+            {"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 130, "value": 9, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 270, "value": -13, "ease": {"spring": {"stiffness": 280, "damping": 12}}},
+            {"t": 1050, "value": 0}
+          ]
+        },
+        {
+          "nodeId": "tag",
+          "property": "scaleX",
+          "keyframes": [
+            {"t": 0, "value": 1, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 130, "value": 1.07, "ease": {"cubicBezier": [0.22,1,0.36,1]}},
+            {"t": 280, "value": 0.94, "ease": {"spring": {"stiffness": 300, "damping": 11}}},
+            {"t": 1050, "value": 1}
+          ]
+        },
+        {
+          "nodeId": "tick",
+          "property": "trimEnd",
+          "keyframes": [{"t": 300, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 620, "value": 1}]
+        },
+        {
+          "nodeId": "spark-1",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 480, "value": 1}]
+        },
+        {
+          "nodeId": "spark-1",
+          "property": "trimStart",
+          "keyframes": [{"t": 350, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 780, "value": 1}]
+        },
+        {
+          "nodeId": "spark-2",
+          "property": "trimEnd",
+          "keyframes": [{"t": 270, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 530, "value": 1}]
+        },
+        {
+          "nodeId": "spark-2",
+          "property": "trimStart",
+          "keyframes": [{"t": 400, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 830, "value": 1}]
+        },
+        {
+          "nodeId": "spark-3",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 480, "value": 1}]
+        },
+        {
+          "nodeId": "spark-3",
+          "property": "trimStart",
+          "keyframes": [{"t": 350, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 780, "value": 1}]
+        },
+        {
+          "nodeId": "spark-4",
+          "property": "trimEnd",
+          "keyframes": [{"t": 270, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 530, "value": 1}]
+        },
+        {
+          "nodeId": "spark-4",
+          "property": "trimStart",
+          "keyframes": [{"t": 400, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 830, "value": 1}]
+        },
+        {
+          "nodeId": "spark-5",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 480, "value": 1}]
+        },
+        {
+          "nodeId": "spark-5",
+          "property": "trimStart",
+          "keyframes": [{"t": 350, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 780, "value": 1}]
+        },
+        {
+          "nodeId": "spark-6",
+          "property": "trimEnd",
+          "keyframes": [{"t": 270, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 530, "value": 1}]
+        },
+        {
+          "nodeId": "spark-6",
+          "property": "trimStart",
+          "keyframes": [{"t": 400, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 830, "value": 1}]
+        },
+        {
+          "nodeId": "spark-7",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 480, "value": 1}]
+        },
+        {
+          "nodeId": "spark-7",
+          "property": "trimStart",
+          "keyframes": [{"t": 350, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 780, "value": 1}]
+        },
+        {
+          "nodeId": "spark-8",
+          "property": "trimEnd",
+          "keyframes": [{"t": 270, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 530, "value": 1}]
+        },
+        {
+          "nodeId": "spark-8",
+          "property": "trimStart",
+          "keyframes": [{"t": 400, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 830, "value": 1}]
+        },
+        {
+          "nodeId": "spark-9",
+          "property": "trimEnd",
+          "keyframes": [{"t": 220, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 480, "value": 1}]
+        },
+        {
+          "nodeId": "spark-9",
+          "property": "trimStart",
+          "keyframes": [{"t": 350, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 780, "value": 1}]
+        },
+        {
+          "nodeId": "spark-10",
+          "property": "trimEnd",
+          "keyframes": [{"t": 270, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 530, "value": 1}]
+        },
+        {
+          "nodeId": "spark-10",
+          "property": "trimStart",
+          "keyframes": [{"t": 400, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 830, "value": 1}]
+        },
+        {"nodeId": "press-on", "property": "x", "keyframes": [{"t": 0, "value": 1000000}]},
+        {"nodeId": "press-off", "property": "x", "keyframes": [{"t": 0, "value": 0}]}
+      ]
+    },
+    {
+      "id": "saved",
+      "durationMs": 1000,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "ribbon",
+          "property": "d",
+          "keyframes": [
+            {
+              "t": 0,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 208L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z"
+            }
+          ]
+        },
+        {"nodeId": "ribbon", "property": "fillColor", "keyframes": [{"t": 0, "value": "#ff5126"}]},
+        {"nodeId": "ribbon", "property": "strokeColor", "keyframes": [{"t": 0, "value": "#ff5126"}]},
+        {"nodeId": "tick", "property": "trimEnd", "keyframes": [{"t": 0, "value": 1}]},
+        {"nodeId": "press-on", "property": "x", "keyframes": [{"t": 0, "value": 1000000}]},
+        {"nodeId": "press-off", "property": "x", "keyframes": [{"t": 0, "value": 0}]}
+      ]
+    },
+    {
+      "id": "saved-hover",
+      "durationMs": 700,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "ribbon",
+          "property": "d",
+          "keyframes": [
+            {
+              "t": 0,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 208L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z",
+              "ease": {"spring": {"stiffness": 260, "damping": 11}}
+            },
+            {
+              "t": 700,
+              "value": "M120 64H200C210 64 218 72 218 82C214 139.33 214 196.67 218 254L160 200L102 254C106 196.67 106 139.33 102 82C102 72 110 64 120 64Z"
+            }
+          ]
+        },
+        {
+          "nodeId": "tag",
+          "property": "y",
+          "keyframes": [{"t": 0, "value": 0, "ease": {"spring": {"stiffness": 260, "damping": 13}}}, {"t": 700, "value": -4}]
+        },
+        {"nodeId": "ribbon", "property": "fillColor", "keyframes": [{"t": 0, "value": "#ff5126"}]},
+        {"nodeId": "ribbon", "property": "strokeColor", "keyframes": [{"t": 0, "value": "#ff5126"}]},
+        {"nodeId": "tick", "property": "trimEnd", "keyframes": [{"t": 0, "value": 1}]},
+        {"nodeId": "press-on", "property": "x", "keyframes": [{"t": 0, "value": 1000000}]},
+        {"nodeId": "press-off", "property": "x", "keyframes": [{"t": 0, "value": 0}]}
+      ]
+    },
+    {
+      "id": "release",
+      "durationMs": 620,
+      "loop": "once",
+      "tracks": [
+        {
+          "nodeId": "ribbon",
+          "property": "d",
+          "keyframes": [
+            {
+              "t": 0,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 208L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z",
+              "ease": {"cubicBezier": [0.22,1,0.36,1]}
+            },
+            {
+              "t": 130,
+              "value": "M120 64H200C210 64 218 72 218 82C222 131.33 222 180.67 218 230L160 214L102 230C98 180.67 98 131.33 102 82C102 72 110 64 120 64Z",
+              "ease": {"spring": {"stiffness": 260, "damping": 13}}
+            },
+            {
+              "t": 620,
+              "value": "M120 64H200C210 64 218 72 218 82C218 136 218 190 218 244L160 204L102 244C102 190 102 136 102 82C102 72 110 64 120 64Z"
+            }
+          ]
+        },
+        {
+          "nodeId": "ribbon",
+          "property": "fillColor",
+          "keyframes": [{"t": 60, "value": "#ff5126", "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 260, "value": "#f6f7f2"}]
+        },
+        {
+          "nodeId": "ribbon",
+          "property": "strokeColor",
+          "keyframes": [{"t": 60, "value": "#ff5126", "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 260, "value": "#14211f"}]
+        },
+        {
+          "nodeId": "tick",
+          "property": "trimStart",
+          "keyframes": [{"t": 0, "value": 0, "ease": {"cubicBezier": [0.22,1,0.36,1]}}, {"t": 240, "value": 1}]
+        },
+        {"nodeId": "tick", "property": "trimEnd", "keyframes": [{"t": 0, "value": 1}]}
+      ]
+    }
+  ],
+  "stateMachine": {
+    "inputs": [{"name": "saved", "type": "bool", "default": false}, {"name": "isHovered", "type": "bool", "default": false}],
+    "initialState": "idle",
+    "states": [
+      {"id": "idle"},
+      {"id": "hover", "timelineId": "hover"},
+      {"id": "save", "timelineId": "save"},
+      {"id": "saved", "timelineId": "saved"},
+      {"id": "saved-hover", "timelineId": "saved-hover"},
+      {"id": "release", "timelineId": "release"}
+    ],
+    "transitions": [
+      {
+        "from": "idle",
+        "to": "hover",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": true}],
+        "blendMs": 60
+      },
+      {
+        "from": "hover",
+        "to": "idle",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": false}],
+        "blendMs": 300
+      },
+      {"from": "idle", "to": "save", "conditions": [{"input": "saved", "op": "eq", "value": true}], "blendMs": 90},
+      {"from": "hover", "to": "save", "conditions": [{"input": "saved", "op": "eq", "value": true}], "blendMs": 90},
+      {"from": "save", "to": "idle", "conditions": [{"input": "saved", "op": "eq", "value": false}], "blendMs": 300},
+      {"from": "save", "to": "saved", "conditions": [], "blendMs": 0, "exitTime": 1},
+      {
+        "from": "saved",
+        "to": "saved-hover",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": true}],
+        "blendMs": 60
+      },
+      {
+        "from": "saved-hover",
+        "to": "saved",
+        "conditions": [{"input": "isHovered", "op": "eq", "value": false}],
+        "blendMs": 300
+      },
+      {
+        "from": "saved",
+        "to": "release",
+        "conditions": [{"input": "saved", "op": "eq", "value": false}],
+        "blendMs": 90
+      },
+      {
+        "from": "saved-hover",
+        "to": "release",
+        "conditions": [{"input": "saved", "op": "eq", "value": false}],
+        "blendMs": 90
+      },
+      {
+        "from": "release",
+        "to": "save",
+        "conditions": [{"input": "saved", "op": "eq", "value": true}],
+        "blendMs": 120
+      },
+      {"from": "release", "to": "idle", "conditions": [], "blendMs": 0, "exitTime": 1}
+    ],
+    "listeners": [
+      {"targetNodeId": "press-on", "event": "pointerDown", "action": {"setBool": {"input": "saved", "value": true}}},
+      {
+        "targetNodeId": "press-off",
+        "event": "pointerDown",
+        "action": {"setBool": {"input": "saved", "value": false}}
+      }
+    ]
+  }
+}
