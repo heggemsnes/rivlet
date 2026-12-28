@@ -37,6 +37,20 @@ Measured on the eight demo animations in `demo/animations/` (Apple Silicon, Bun 
 | Idle behaviour | `requestAnimationFrame` stops when nothing moves |
 | Memory across 400 load/destroy cycles | Flat heap (~1.5 MiB WASM memory) |
 
+### Runtime size comparison
+
+Measured from npm packages (minified JS + WASM where applicable, `gzip -9`, `brotli -11`, December 2026):
+
+| Runtime | Raw | Gzip | Brotli | State machines |
+|---|---:|---:|---:|---|
+| **`rivlet-web` 0.1.1** (`rivlet.js` + `rivlet-player.wasm`) | **152.5 kB** | **63.4 kB** | **53.0 kB** | Yes |
+| `lottie-web` 5.13.0 (`lottie_light.min.js`, SVG only) | 164.4 kB | 45.5 kB | 39.4 kB | No |
+| `lottie-web` 5.13.0 (`lottie.min.js`, full) | 298.5 kB | 74.5 kB | 62.3 kB | No |
+| `@lottiefiles/dotlottie-web` 0.86.0 (minified JS + WASM) | 1,357.1 kB | 514.6 kB | 396.4 kB | Yes |
+| `@rive-app/canvas` 2.61.0 (minified JS + WASM) | 2,751.5 kB | 1,098.8 kB | 867.8 kB | Yes |
+
+Rive and dotLottie ship a larger feature set (skeletal rigs, meshes, text, audio, effects), which accounts for much of the difference. Rivlet stays small by scoping to vector icons and UI illustrations.
+
 The engine is written in [Blood](https://github.com/anomalyco/blood) (`0.0.25`, pre-alpha) and compiled to freestanding `wasm32`. Web apps installing `rivlet-web` use the prebuilt `.wasm` and JavaScript files and never need the Blood compiler.
 
 ## What Rivlet does (and does not do)
