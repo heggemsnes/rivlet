@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system toolchain (clang, lld, wasm-ld)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Blood check, lint, and tests
+        run: |
+          blood check
+          blood lint
+          blood test
+
+      - name: Build WASM, packages, and static site
+        run: |
+          bun run build
+          bun run build:site
+
+      - name: Typecheck, unit tests, and WASM smoke tests
+        run: |
+          bun run typecheck
+          bun run test
+          bun run smoke
+
+      - name: Install Playwright Chromium
+        run: bunx playwright-core install chromium --with-deps
+
+      - name: Browser & render suites
+        run: |
+          bun run test:render
+          bun run test:package
+          bun run test:studio
+          bun run test:site

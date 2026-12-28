@@ -14,6 +14,7 @@
     "draw": "bun scripts/draw-demo.mjs",
     "smoke": "bun scripts/smoke.mjs",
     "sizes": "bun scripts/sizes.mjs",
+    "release": "bun scripts/release.mjs",
     "typecheck": "tsc --noEmit -p packages/rivlet && tsc --noEmit -p packages/rivlet-migrate && tsc --noEmit -p packages/rivlet-cli",
     "test": "bun test packages/rivlet-migrate packages/rivlet-cli",
     "test:render": "bun scripts/test-render.mjs",

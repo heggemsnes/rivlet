@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches package versions
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          for pkg in packages/rivlet/package.json packages/rivlet-migrate/package.json packages/rivlet-cli/package.json; do
+            VER=$(node -p "require('./$pkg').version")
+            if [ "$VER" != "$TAG_VER" ]; then
+              echo "Version mismatch: tag is $TAG_VER but $pkg is $VER"
+              exit 1
+            fi
+          done
+
+      - name: Install system toolchain (clang, lld, wasm-ld)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies & build all artifacts
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun run build:site
+
+      - name: Run release verification gate
+        run: |
+          blood check
+          blood lint
+          blood test
+          bun run typecheck
+          bun run test
+          bun run smoke
+
+      - name: Publish rivlet, rivlet-migrate, and rivlet-cli to npm
+        env:
+          NPM_TOKEN_FALLBACK: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "${NPM_TOKEN_FALLBACK:-}" ]; then
+            export NODE_AUTH_TOKEN="$NPM_TOKEN_FALLBACK"
+          fi
+          (cd packages/rivlet && npm publish --provenance --access public)
+          (cd packages/rivlet-migrate && npm publish --provenance --access public)
+          (cd packages/rivlet-cli && npm publish --provenance --access public)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes --title "Rivlet $GITHUB_REF_NAME"
+
+      - name: Deploy rivlet.dev (when Cloudflare secrets are set)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            bunx wrangler deploy --name rivlet --assets dist-site --compatibility-date 2026-12-28 --domain rivlet.dev --domain www.rivlet.dev
+          else
+            echo "Skipping rivlet.dev deploy (CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured)."
+          fi

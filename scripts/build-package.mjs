@@ -26,3 +26,8 @@ const bundle = (entry, out) => run("bun", "build", `${pkg}/src/${entry}`, "--min
 bundle("bundle.ts", "rivlet.js");
 bundle("standalone.ts", "standalone.js");
 bundle("export.ts", "export.js");
+
+// Compile rivlet-migrate to Node-compatible ESM + types.
+const migrate = `${root}packages/rivlet-migrate`;
+rmSync(`${migrate}/dist`, { recursive: true, force: true });
+run(`${root}node_modules/.bin/tsc`, "-p", `${migrate}/tsconfig.build.json`);
