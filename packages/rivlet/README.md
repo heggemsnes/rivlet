@@ -1,11 +1,11 @@
-# rivlet
+# rivlet-web
 
 Interactive vector animations for the web. A drawing, its timelines and a state machine lie in one readable JSON file, and a small WebAssembly engine plays it on a `<canvas>`. When something interrupts a movement, the next one continues from what is on the screen.
 
 No dependencies. React is optional.
 
 ```sh
-npm install rivlet
+npm install rivlet-web
 ```
 
 Make and edit the files in Rivlet Studio, which is in the project's repository, or by hand: the format is plain JSON.
@@ -14,7 +14,7 @@ Make and edit the files in Rivlet Studio, which is in the project's repository, 
 
 ```tsx
 import { useRef } from "react";
-import { Rivlet } from "rivlet/react";
+import { Rivlet } from "rivlet-web/react";
 import animation from "./compass.rivlet.json";
 
 export function Card() {
@@ -29,7 +29,7 @@ export function Card() {
 }
 ```
 
-The wasm file comes along by itself in bundlers that understand `new URL("…", import.meta.url)`, such as Vite, webpack 5 and Next.js. For other setups, import from `rivlet/react/inline`, which has the engine inside.
+The wasm file comes along by itself in bundlers that understand `new URL("…", import.meta.url)`, such as Vite, webpack 5 and Next.js. For other setups, import from `rivlet-web/react/inline`, which has the engine inside.
 
 | Prop | Default | |
 |---|---|---|
@@ -55,7 +55,7 @@ A ref drives it from code:
 
 ```tsx
 import { useRef } from "react";
-import { Rivlet, type RivletHandle } from "rivlet/react";
+import { Rivlet, type RivletHandle } from "rivlet-web/react";
 import animation from "./bell.rivlet.json";
 
 export function Reminder() {
@@ -74,10 +74,10 @@ The handle has `fire(name)`, `setBool(name, value)`, `setNumber(name, value)`, `
 
 ## Web component
 
-With a bundler, `import "rivlet/element"`. Without one:
+With a bundler, `import "rivlet-web/element"`. Without one:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/rivlet@0.1/dist/rivlet.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/rivlet-web@0.1/dist/rivlet.js"></script>
 
 <article class="card">
   <rivlet-player src="compass.rivlet.json" hover-target=".card"></rivlet-player>
@@ -91,7 +91,7 @@ The element has the methods of the React handle, and the properties `data` and `
 ## Without a framework
 
 ```ts
-import { RivletPlayer } from "rivlet";
+import { RivletPlayer } from "rivlet-web";
 
 const player = new RivletPlayer({
   canvas: document.querySelector("canvas")!,
@@ -105,21 +105,21 @@ It takes the same options as the React component. Call `player.destroy()` when t
 
 ## Export
 
-`rivlet/export` makes files of an animation, in the browser or on a server:
+`rivlet-web/export` makes files of an animation, in the browser or on a server:
 
-- `standaloneHtml({ document, script, wasm })` gives one HTML page that needs nothing else. `script` is the source of `rivlet/standalone` and `wasm` the bytes of `rivlet/wasm`.
+- `standaloneHtml({ document, script, wasm })` gives one HTML page that needs nothing else. `script` is the source of `rivlet-web/standalone` and `wasm` the bytes of `rivlet-web/wasm`.
 - `frameToSvg(frame)` gives an SVG of one frame of draw commands.
 
 ## Entries
 
 | Import | |
 |---|---|
-| `rivlet` | `RivletPlayer`, `loadEngine`, `setWasmUrl` |
-| `rivlet/react` | `<Rivlet>` |
-| `rivlet/element` | `<rivlet-player>` |
-| `rivlet/inline`, `rivlet/react/inline` | The same with the engine inside, about a third larger than the wasm file |
-| `rivlet/export` | `standaloneHtml`, `frameToSvg` |
-| `rivlet/wasm` | The engine as a file. `setWasmUrl(url)` says where you serve it from. |
+| `rivlet-web` | `RivletPlayer`, `loadEngine`, `setWasmUrl` |
+| `rivlet-web/react` | `<Rivlet>` |
+| `rivlet-web/element` | `<rivlet-player>` |
+| `rivlet-web/inline`, `rivlet-web/react/inline` | The same with the engine inside, about a third larger than the wasm file |
+| `rivlet-web/export` | `standaloneHtml`, `frameToSvg` |
+| `rivlet-web/wasm` | The engine as a file. `setWasmUrl(url)` says where you serve it from. |
 
 The engine is about 50 kB with Brotli and is loaded once per page. The JavaScript is 7 to 8 kB with Brotli, before your bundler minifies it.
 

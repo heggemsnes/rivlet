@@ -55,10 +55,10 @@ function save() {
 const PANELS = {
   react: (roles) => [
     h("ol.steps", {},
-      h("li", {}, h("p", "Install the package."), code("install", "npm install rivlet", "the install command")),
+      h("li", {}, h("p", "Install the package."), code("install", "npm install rivlet-web", "the install command")),
       h("li", {}, h("p", "Save the animation beside your component."), save()),
       h("li", {}, h("p", explain(roles)), code("react", reactSnippet(state.doc, roles), "the React component"))),
-    h("p.note", "If your bundler does not copy wasm files from packages, import from ", h("code", "rivlet/react/inline"), ". It has the engine inside."),
+    h("p.note", "If your bundler does not copy wasm files from packages, import from ", h("code", "rivlet-web/react/inline"), ". It has the engine inside."),
   ],
   html: (roles) => [
     h("ol.steps", {},

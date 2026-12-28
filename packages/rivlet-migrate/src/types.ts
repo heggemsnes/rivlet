@@ -1,4 +1,4 @@
-import type { RivletDocument } from "rivlet";
+import type { RivletDocument } from "rivlet-web";
 
 export type { RivletDocument };
 

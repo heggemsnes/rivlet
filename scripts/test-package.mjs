@@ -60,9 +60,9 @@ const tests = {
 
   async "a server can import and render it"() {
     const script = `
-      import "rivlet"; import "rivlet/inline"; import "rivlet/element"; import "rivlet/export";
+      import "rivlet-web"; import "rivlet-web/inline"; import "rivlet-web/element"; import "rivlet-web/export";
       import { renderToString } from "react-dom/server"; import { createElement } from "react";
-      import { Rivlet } from "rivlet/react"; import { Rivlet as Inline } from "rivlet/react/inline";
+      import { Rivlet } from "rivlet-web/react"; import { Rivlet as Inline } from "rivlet-web/react/inline";
       const data = { version: 1, artboard: { width: 640, height: 480 } };
       for (const R of [Rivlet, Inline]) console.log(renderToString(createElement(R, { data, className: "a" })));`;
     const { stdout } = await run("node", ["--input-type=module", "-e", script], { cwd: root });

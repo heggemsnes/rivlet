@@ -28,7 +28,7 @@ for (const file of [`${dist}rivlet-player.wasm`, "build/rivlet-editor.wasm", "pa
   if (imports > 0) process.exitCode = 1;
 }
 for (const file of ["rivlet.js", "standalone.js", "export.js"]) if (existsSync(new URL(dist + file, root))) row(`${file} (one file)`, readFileSync(new URL(dist + file, root)));
-for (const [name, entry] of [["rivlet", "index"], ["rivlet/inline", "inline"], ["rivlet/react", "react"], ["rivlet/react/inline", "react-inline"], ["rivlet/element", "element"]]) {
+for (const [name, entry] of [["rivlet-web", "index"], ["rivlet-web/inline", "inline"], ["rivlet-web/react", "react"], ["rivlet-web/react/inline", "react-inline"], ["rivlet-web/element", "element"]]) {
   row(`${name}, not minified`, Buffer.from([...withImports(`${entry}.js`).values()].join("\n")));
 }
 row("rivlet-cli (cli.js)", readFileSync(new URL("packages/rivlet-cli/dist/cli.js", root)));

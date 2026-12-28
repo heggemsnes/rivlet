@@ -3,7 +3,7 @@
 import { slug } from "./model.js";
 
 const VERSION = "0.1";
-export const SCRIPT_URL = `https://cdn.jsdelivr.net/npm/rivlet@${VERSION}/dist/rivlet.js`;
+export const SCRIPT_URL = `https://cdn.jsdelivr.net/npm/rivlet-web@${VERSION}/dist/rivlet.js`;
 
 /** Names that the React code uses itself, and words that JavaScript keeps for its own. */
 const TAKEN = new Set(["animation", "card", "player", "Rivlet", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default",
@@ -51,7 +51,7 @@ export function reactSnippet(doc, { hover, visible, triggers, values }) {
 
   const lines = [];
   if (hover || triggers.length) lines.push(`import { useRef } from "react";`);
-  lines.push(`import { Rivlet${triggers.length ? ", type RivletHandle" : ""} } from "rivlet/react";`, `import animation from "./${fileName(doc)}";`, "");
+  lines.push(`import { Rivlet${triggers.length ? ", type RivletHandle" : ""} } from "rivlet-web/react";`, `import animation from "./${fileName(doc)}";`, "");
 
   const taken = props.length ? `{ ${props.map((p) => `${p.prop} = ${p.start}`).join(", ")} }: { ${props.map((p) => `${p.prop}?: ${p.type}`).join("; ")} }` : "";
   lines.push(`export function ${componentName(doc)}(${taken}) {`);

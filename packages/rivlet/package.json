@@ -1,12 +1,12 @@
 {
-  "name": "rivlet",
+  "name": "rivlet-web",
   "version": "0.1.0",
   "description": "Interactive vector animations in an open JSON format. A small WebAssembly engine, a React component and a web component.",
   "keywords": ["animation", "vector", "svg", "canvas", "wasm", "state-machine", "react", "web-component"],
   "homepage": "https://rivlet.dev",
   "repository": {
     "type": "git",
-    "url": "https://github.com/heggemsnes/rivlet.git",
+    "url": "git+https://github.com/heggemsnes/rivlet.git",
     "directory": "packages/rivlet"
   },
   "bugs": {

@@ -6,7 +6,7 @@
   "homepage": "https://rivlet.dev",
   "repository": {
     "type": "git",
-    "url": "https://github.com/heggemsnes/rivlet.git",
+    "url": "git+https://github.com/heggemsnes/rivlet.git",
     "directory": "packages/rivlet-migrate"
   },
   "bugs": {
@@ -28,5 +28,5 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."
   },
-  "dependencies": { "rivlet": "^0.1.0" }
+  "dependencies": { "rivlet-web": "^0.1.0" }
 }

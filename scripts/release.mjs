@@ -73,7 +73,7 @@ if (!dryRun) {
     pkg.version = next;
     for (const field of ["dependencies", "devDependencies", "peerDependencies"]) {
       if (!pkg[field]) continue;
-      for (const dep of ["rivlet", "rivlet-migrate", "rivlet-cli"]) {
+      for (const dep of ["rivlet-web", "rivlet-migrate", "rivlet-cli"]) {
         if (dep in pkg[field]) pkg[field][dep] = `^${next}`;
       }
     }

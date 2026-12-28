@@ -1,7 +1,7 @@
 // A page with one of everything that `<Rivlet>` can do. test-package.mjs uses it in a browser.
 import { type ComponentType, type ReactNode, StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { RivletHandle, RivletProps } from "rivlet/react";
+import type { RivletHandle, RivletProps } from "rivlet-web/react";
 import bell from "../../demo/animations/bell.rivlet.json";
 import compass from "../../demo/animations/compass.rivlet.json";
 import paperPlane from "../../demo/animations/paper-plane.rivlet.json";

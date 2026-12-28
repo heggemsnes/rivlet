@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { brotliCompressSync } from "node:zlib";
-import { frameToSvg, standaloneHtml } from "rivlet/export";
+import { frameToSvg, standaloneHtml } from "rivlet-web/export";
 import { inspectRive, migrate, type MigrateOptions, type MigrationResult, type MigrationWarning, type SourceFormat } from "rivlet-migrate";
 import { Animation, beside } from "./engine.js";
 import { setInputs } from "./filmstrip.js";

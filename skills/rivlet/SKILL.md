@@ -250,10 +250,10 @@ rivlet migrate old.riv -o icon.rivlet.json                     # brings its own 
 
 ## Put it on a page
 
-React and Next.js. `rivlet/react` is a client module already, so it can be used straight from a server component:
+React and Next.js. `rivlet-web/react` is a client module already, so it can be used straight from a server component:
 
 ```tsx
-import { Rivlet } from "rivlet/react";
+import { Rivlet } from "rivlet-web/react";
 import icon from "./icon.rivlet.json";
 
 <Rivlet data={icon} className="size-24" aria-label="Like" />
@@ -263,9 +263,9 @@ import icon from "./icon.rivlet.json";
 - `playWhenVisible` waits for the scroll and sets `Visible`.
 - `inputs={{ isPlaying }}` sets inputs from state. A `ref` has `fire(name)`, `setBool`, `setNumber`, `play` and `pause`.
 - Leave out `aria-label` when it is only decoration.
-- If the bundler does not copy the wasm file, import from `rivlet/react/inline`.
+- If the bundler does not copy the wasm file, import from `rivlet-web/react/inline`.
 
-HTML, with `import "rivlet/element"` in a bundler, or `dist/rivlet.js` of the package as a module script:
+HTML, with `import "rivlet-web/element"` in a bundler, or `dist/rivlet.js` of the package as a module script:
 
 ```html
 <rivlet-player src="/icon.rivlet.json" hover-target=".card" aria-label="Like"></rivlet-player>

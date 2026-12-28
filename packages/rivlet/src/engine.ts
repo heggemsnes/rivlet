@@ -75,7 +75,7 @@ async function download(url: string): Promise<ArrayBuffer> {
   const magic = bytes.byteLength > 4 ? new DataView(bytes).getUint32(0) : 0;
   if (response.ok && magic === 0x0061736d) return bytes;
   throw new Error(
-    `rivlet: no wasm module at ${url} (${response.status}). The bundler did not copy it. Import from "rivlet/inline" or "rivlet/react/inline" instead, which need no copying, or call setWasmUrl.`,
+    `rivlet: no wasm module at ${url} (${response.status}). The bundler did not copy it. Import from "rivlet-web/inline" or "rivlet-web/react/inline" instead, which need no copying, or call setWasmUrl.`,
   );
 }
 

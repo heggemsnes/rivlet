@@ -745,10 +745,10 @@ const tests = {
       return chromium ? page.evaluate(() => navigator.clipboard.readText()) : text(id);
     };
     await page.click("#copy-code");
-    assert.equal(await copied("install"), "npm install rivlet");
+    assert.equal(await copied("install"), "npm install rivlet-web");
     const react = await copied("react");
     assert.equal(react, await text("react"));
-    assert.match(react, /import \{ Rivlet \} from "rivlet\/react";\nimport animation from "\.\/compass\.rivlet\.json";/);
+    assert.match(react, /import \{ Rivlet \} from "rivlet-web\/react";\nimport animation from "\.\/compass\.rivlet\.json";/);
     assert.match(react, /<Rivlet data=\{animation\} hoverTarget=\{card\} \/>/);
     const [saved] = await Promise.all([page.waitForEvent("download"), page.click("#code-dialog [data-save]")]);
     assert.equal(saved.suggestedFilename(), "compass.rivlet.json");

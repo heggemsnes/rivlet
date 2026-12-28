@@ -1,6 +1,6 @@
 # rivlet-migrate
 
-Turns Lottie (`.json`, `.lottie`) and Rive (`.riv`) files into `.rivlet.json`. It needs nothing but `node:zlib`. The package is TypeScript source: Bun runs it as it is, and for Node it has to be bundled.
+Turns Lottie (`.json`, `.lottie`) and Rive (`.riv`) files into `.rivlet.json`. It needs nothing but `node:zlib` and runs directly in Node 20+ and Bun.
 
 ```ts
 import { migrate, inspectRive } from "rivlet-migrate";

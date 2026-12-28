@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <title>rivlet/element</title>
 <link rel="icon" href="data:,">
-<script type="importmap">{ "imports": { "rivlet": "./dist/index.js", "rivlet/inline": "./dist/inline.js", "rivlet/element": "./dist/element.js" } }</script>
+<script type="importmap">{ "imports": { "rivlet-web": "./dist/index.js", "rivlet-web/inline": "./dist/inline.js", "rivlet-web/element": "./dist/element.js" } }</script>
 <style>rivlet-player, canvas { display: block; width: 160px; } .card { display: flex; width: 400px; background: #eee; }</style>
 <rivlet-player id="src" src="animations/compass.rivlet.json" aria-label="A compass"></rivlet-player>
 <rivlet-player id="early"></rivlet-player>
@@ -23,13 +23,13 @@
   document.querySelector("#broken").addEventListener("error", (e) => { e.preventDefault(); events.push(["broken", e.detail.message]); });
 
   // The address of the wasm file first, and then the module that has it inside: one engine for all.
-  const { RivletPlayer } = await import("rivlet");
-  await import("rivlet/element");
+  const { RivletPlayer } = await import("rivlet-web");
+  await import("rivlet-web/element");
   early.fire("clickTrigger");
   document.querySelector("#broken").data = "{}";
   window.plain = new RivletPlayer({ canvas: document.querySelector("#plain"), src: "animations/compass.rivlet.json" });
   await plain.ready;
-  const inline = await import("rivlet/inline");
+  const inline = await import("rivlet-web/inline");
   window.plainInline = new inline.RivletPlayer({ canvas: document.querySelector("#plain-inline"), src: "animations/compass.rivlet.json" });
   await plainInline.ready;
   window.started = true;

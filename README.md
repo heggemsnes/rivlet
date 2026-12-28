@@ -5,7 +5,7 @@ Interactive vector animations in a plain JSON format, with a ~50 kB WebAssembly 
 **[Live Demo (rivlet.dev)](https://rivlet.dev)** · **[Rivlet Studio](https://rivlet.dev/studio/)** · **[Format spec](docs/format.md)** · **[Package docs](packages/rivlet/README.md)** · **[CLI & MCP](packages/rivlet-cli/README.md)**
 
 ```tsx
-import { Rivlet } from "rivlet/react";
+import { Rivlet } from "rivlet-web/react";
 import compass from "./compass.rivlet.json";
 
 export const Compass = () => <Rivlet data={compass} />;
@@ -28,14 +28,14 @@ Measured on the eight demo animations in `demo/animations/` (Apple Silicon, Bun 
 |---|---|
 | `rivlet-player.wasm` (loaded once per page) | **49.6 kB Brotli** (59.5 kB gzip, 143.3 kB raw), **0 host imports** |
 | `rivlet.js` (single-file browser bundle) | **4.7 kB Brotli** (5.3 kB gzip, 12.9 kB raw) |
-| `rivlet/react` (unminified ESM) | **7.4 kB Brotli** (8.5 kB gzip) |
+| `rivlet-web/react` (unminified ESM) | **7.4 kB Brotli** (8.5 kB gzip) |
 | Demo animations (8 files, `compass` to `rocket`) | **1.4 to 2.8 kB Brotli** each |
 | Frame evaluation in WASM (`step` + `RV2D` emit) | **~25 to 140 us / frame** (16.6 ms budget at 60 fps) |
 | 4-frame 256 px PNG filmstrip (`rivlet-render.wasm`, no browser) | **19 to 42 ms** (47 to 76 ms including process startup) |
 | Idle behaviour | `requestAnimationFrame` stops when nothing moves |
 | Memory across 400 load/destroy cycles | Flat heap (~1.5 MiB WASM memory) |
 
-The engine is written in [Blood](https://github.com/anomalyco/blood) (`0.0.25`, pre-alpha) and compiled to freestanding `wasm32`. Web apps installing `rivlet` use the prebuilt `.wasm` and JavaScript files and never need the Blood compiler.
+The engine is written in [Blood](https://github.com/anomalyco/blood) (`0.0.25`, pre-alpha) and compiled to freestanding `wasm32`. Web apps installing `rivlet-web` use the prebuilt `.wasm` and JavaScript files and never need the Blood compiler.
 
 ## What Rivlet does (and does not do)
 
@@ -112,7 +112,7 @@ The browser editor runs at [rivlet.dev/studio/](https://rivlet.dev/studio/) (or 
 - Import SVG files or paste SVG straight from Figma.
 - Edit transforms, pivots, fills, strokes, trim paths, keyframes, bezier/spring easing, and state machines.
 - Press `P` to test hover, click, and custom inputs live.
-- Use **Copy code** for React (`rivlet/react`), HTML (`<rivlet-player>`), standalone single-file HTML, or an SVG frame snapshot.
+- Use **Copy code** for React (`rivlet-web/react`), HTML (`<rivlet-player>`), standalone single-file HTML, or an SVG frame snapshot.
 
 | Shortcut | Action |
 |---|---|
@@ -143,7 +143,7 @@ bun run build:site # static demo + Studio bundle in dist-site/
 | `engine/` | Pure-Blood engine (`caps: []`): parser, evaluator, state machine, geometry, SVG importer |
 | `render/` | Pure-Blood anti-aliased RGBA8 rasterizer for CLI/MCP PNG filmstrips |
 | `wasm/` | Freestanding `wasm32` C ABI (`rivlet-player.wasm`, `rivlet-editor.wasm`, `rivlet-render.wasm`) |
-| `packages/rivlet/` | Web runtime (`rivlet`, `rivlet/react`, `rivlet/element`, `rivlet/inline`, `rivlet/export`) |
+| `packages/rivlet/` | Web runtime (`rivlet-web`, `rivlet-web/react`, `rivlet-web/element`, `rivlet-web/inline`, `rivlet-web/export`) |
 | `packages/rivlet-migrate/` | Lottie, dotLottie, and Rive `.riv` converter |
 | `packages/rivlet-cli/` | Node/Bun CLI and native stdio MCP server (`rivlet-cli`) |
 | `studio/` | Browser Studio in plain ES modules (no build step) |

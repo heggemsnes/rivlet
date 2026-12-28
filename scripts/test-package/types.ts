@@ -1,8 +1,8 @@
 // Never runs. It only has to compile, as code that uses the package would.
-import { frameToSvg, standaloneHtml } from "rivlet/export";
-import { RivletPlayer as InlinePlayer } from "rivlet/inline";
-import { type RivletInfo, type RivletOptions, RivletPlayer, setWasmUrl } from "rivlet";
-import type { RivletElement } from "rivlet/element";
+import { frameToSvg, standaloneHtml } from "rivlet-web/export";
+import { RivletPlayer as InlinePlayer } from "rivlet-web/inline";
+import { type RivletInfo, type RivletOptions, RivletPlayer, setWasmUrl } from "rivlet-web";
+import type { RivletElement } from "rivlet-web/element";
 import compass from "../../demo/animations/compass.rivlet.json";
 import bookmark from "../../demo/animations/bookmark.rivlet.json";
 
