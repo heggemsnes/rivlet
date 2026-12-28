@@ -1,0 +1,79 @@
+/// 2D affine matrices in SVG and Canvas order: x' = a*x + c*y + e, y' = b*x + d*y + f.
+namespace rivlet
+
+@derive(Copy, Eq, Show)
+pub struct Matrix { pub a: f64 = 1.0, pub b: f64 = 0.0, pub c: f64 = 0.0, pub d: f64 = 1.0, pub e: f64 = 0.0, pub f: f64 = 0.0 }
+
+pub fn Matrix.translate(x: f64, y: f64) -> Matrix { Matrix { e: x, f: y } }
+pub fn Matrix.scale(x: f64, y: f64) -> Matrix { Matrix { a: x, d: y } }
+
+pub fn Matrix.rotate(degrees: f64) -> Matrix {
+    let (s, c) = std.f64.sin_cos(degrees * std.f64.PI / 180.0)
+    Matrix { a: c, b: s, c: -s, d: c }
+}
+
+pub fn Matrix.skew_x(degrees: f64) -> Matrix { Matrix { c: tangent(degrees * std.f64.PI / 180.0) } }
+pub fn Matrix.skew_y(degrees: f64) -> Matrix { Matrix { b: tangent(degrees * std.f64.PI / 180.0) } }
+
+pub fn tangent(radians: f64) -> f64 {
+    let (s, c) = std.f64.sin_cos(radians)
+    s / c
+}
+
+/// Part `t` of the way from `a` to `b`.
+pub fn Point.towards(a: Point, b: Point, t: f64) -> Point { Point { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+/// `std.f64.hypot` also covers lengths near the limits of f64. Coordinates are at most 1e9.
+pub fn length(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
+
+pub fn lerp(a: f64, b: f64, t: f64) -> f64 { a * (1.0 - t) + b * t }
+
+/// `x` moved into 0..m by whole rounds.
+pub fn wrap(x: f64, m: f64) -> f64 { x - std.f64.floor(x / m) * m }
+
+/// `m` after `n`: applies `n` first.
+pub fn Matrix.times(m: Matrix, n: Matrix) -> Matrix {
+    Matrix {
+        a: m.a * n.a + m.c * n.b,
+        b: m.b * n.a + m.d * n.b,
+        c: m.a * n.c + m.c * n.d,
+        d: m.b * n.c + m.d * n.d,
+        e: m.a * n.e + m.c * n.f + m.e,
+        f: m.b * n.e + m.d * n.f + m.f,
+    }
+}
+
+pub fn Matrix.apply(m: Matrix, p: Point) -> Point { Point { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f } }
+
+/// `.None` when the matrix flattens everything onto a line.
+pub fn Matrix.inverse(m: Matrix) -> Option<Matrix> {
+    let det = m.a * m.d - m.b * m.c
+    if !(std.f64.abs(det) > 1e-12) { return .None }
+    let (a, b, c, d) = (m.d / det, -m.b / det, -m.c / det, m.a / det)
+    .Some(Matrix { a, b, c, d, e: -(a * m.e + c * m.f), f: -(b * m.e + d * m.f) })
+}
+
+pub fn Transform.to_matrix(t: Transform) -> Matrix {
+    let m = Matrix.rotate(t.rotation)
+    if t.skew_x != 0.0 { m = m.times(Matrix.skew_x(t.skew_x)) }
+    m = m.times(Matrix.scale(t.scale_x, t.scale_y))
+    // Moves the pivot back to where it was, then by (x, y).
+    let p = m.apply(Point { x: t.pivot_x, y: t.pivot_y })
+    Matrix { e: t.x + t.pivot_x - p.x, f: t.y + t.pivot_y - p.y, ..m }
+}
+
+/// The transform with pivot 0 that gives `m`. Exact for every matrix that can be inverted.
+pub fn Transform.from_matrix(m: Matrix) -> Transform {
+    let flat = 1e-9
+    // Mirrors stay mirrors; the general case below would make them a half turn and a flip.
+    if std.f64.abs(m.b) < flat && std.f64.abs(m.c) < flat { return Transform { x: m.e, y: m.f, scale_x: m.a, scale_y: m.d } }
+    let degrees = 180.0 / std.f64.PI
+    let sx = length(m.a, m.b)
+    if sx < flat {
+        return Transform { x: m.e, y: m.f, rotation: std.f64.atan2(-m.c, m.d) * degrees, scale_x: 0.0, scale_y: length(m.c, m.d) }
+    }
+    let sy = (m.a * m.d - m.b * m.c) / sx
+    let shear = (m.a * m.c + m.b * m.d) / sx
+    let skew = if std.f64.abs(shear) < flat || std.f64.abs(sy) < flat { 0.0 } else { std.f64.atan2(if sy < 0.0 { -shear } else { shear }, std.f64.abs(sy)) * degrees }
+    Transform { x: m.e, y: m.f, rotation: std.f64.atan2(m.b, m.a) * degrees, skew_x: skew, scale_x: sx, scale_y: sy }
+}

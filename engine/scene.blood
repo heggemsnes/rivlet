@@ -1,0 +1,336 @@
+/// Where everything is at one moment: the pose of every node, the outlines, and one scene inside for
+/// each instance of a component.
+namespace rivlet.scene
+
+/// What a node looks like at one moment: every property that can be animated, but for the outline.
+@derive(Copy, Eq, Show)
+pub struct Props {
+    pub x: f64
+    pub y: f64
+    pub rotation: f64
+    pub scale_x: f64
+    pub scale_y: f64
+    pub opacity: f64
+    pub fill: rivlet.Rgba
+    pub stroke: rivlet.Rgba
+    pub stroke_width: f64
+    pub trim_start: f64
+    pub trim_end: f64
+    pub trim_offset: f64
+}
+
+/// The node as designed.
+pub fn Props.of(n: rivlet.Node) -> Props {
+    let stroke = n.stroke ?? rivlet.Stroke { color: rivlet.color.TRANSPARENT, width: 0.0 }
+    Props {
+        x: n.transform.x,
+        y: n.transform.y,
+        rotation: n.transform.rotation,
+        scale_x: n.transform.scale_x,
+        scale_y: n.transform.scale_y,
+        opacity: n.opacity,
+        fill: if n.fill is .Solid(c) { c } else { rivlet.color.TRANSPARENT },
+        stroke: stroke.color,
+        stroke_width: stroke.width,
+        trim_start: stroke.trim_start,
+        trim_end: stroke.trim_end,
+        trim_offset: stroke.trim_offset,
+    }
+}
+
+pub fn Props.set(mut p: Props, property: rivlet.Property, value: rivlet.Value) {
+    match (property, value) {
+        (.X, .Number(v)) => p.x = v,
+        (.Y, .Number(v)) => p.y = v,
+        (.Rotation, .Number(v)) => p.rotation = v,
+        (.ScaleX, .Number(v)) => p.scale_x = v,
+        (.ScaleY, .Number(v)) => p.scale_y = v,
+        (.Opacity, .Number(v)) => p.opacity = v,
+        (.StrokeWidth, .Number(v)) => p.stroke_width = v,
+        (.TrimStart, .Number(v)) => p.trim_start = v,
+        (.TrimEnd, .Number(v)) => p.trim_end = v,
+        (.TrimOffset, .Number(v)) => p.trim_offset = v,
+        (.FillColor, .Color(v)) => p.fill = v,
+        (.StrokeColor, .Color(v)) => p.stroke = v,
+        _ => (),
+    }
+}
+
+pub fn Props.mix(a: Props, b: Props, t: f64) -> Props {
+    Props {
+        x: rivlet.lerp(a.x, b.x, t),
+        y: rivlet.lerp(a.y, b.y, t),
+        rotation: rivlet.lerp(a.rotation, b.rotation, t),
+        scale_x: rivlet.lerp(a.scale_x, b.scale_x, t),
+        scale_y: rivlet.lerp(a.scale_y, b.scale_y, t),
+        opacity: rivlet.lerp(a.opacity, b.opacity, t),
+        fill: rivlet.color.mix(a.fill, b.fill, t),
+        stroke: rivlet.color.mix(a.stroke, b.stroke, t),
+        stroke_width: rivlet.lerp(a.stroke_width, b.stroke_width, t),
+        trim_start: rivlet.lerp(a.trim_start, b.trim_start, t),
+        trim_end: rivlet.lerp(a.trim_end, b.trim_end, t),
+        trim_offset: rivlet.lerp(a.trim_offset, b.trim_offset, t),
+    }
+}
+
+pub fn Props.has_stroke(p: Props, n: rivlet.Node) -> bool { n.stroke.is_some() && p.stroke_width > 0.0 && (n.stroke_gradient.is_some() || p.stroke.a > 0) }
+
+/// The node's matrix in its parent, with the animated values in place of the designed ones.
+pub fn Props.matrix(p: Props, designed: rivlet.Transform) -> rivlet.Matrix {
+    rivlet.Transform { x: p.x, y: p.y, rotation: p.rotation, scale_x: p.scale_x, scale_y: p.scale_y, ..designed }.to_matrix()
+}
+
+/// The line around a node, with what drawing and pointing at it need.
+pub struct Outline {
+    pub segs: Vec<rivlet.path.Segment>
+    pub bounds: Option<rivlet.path.Bounds>
+    /// Only for nodes with a stroke.
+    pub measure: rivlet.trim.Measure
+}
+
+priv fn Outline.of(move segs: Vec<rivlet.path.Segment>, stroked: bool) -> Outline {
+    let measure = if stroked { rivlet.trim.Measure.of(segs) } else { rivlet.trim.Measure.of([]) }
+    Outline { bounds: rivlet.path.bounds(segs), measure, segs }
+}
+
+/// A path that some timeline changes: as designed, now, and when the last transition fired.
+priv struct Morph { node: u64, stroked: bool, rest: Vec<rivlet.morph.Loop>, now: Vec<rivlet.morph.Loop>, shown: Vec<rivlet.morph.Loop> }
+
+/// What an instance shows. The clock runs `speed` times as fast as the one around it.
+pub struct Nested {
+    pub node: u64
+    pub component: u64
+    pub scene: Scene
+    priv timeline: Option<u64>
+    priv offset_ms: f64
+    priv speed: f64
+}
+
+pub struct Scene {
+    /// These lists go by node index.
+    pub outlines: Vec<Outline>
+    pub pose: Vec<Props>
+    /// Empty for a node without a clip.
+    pub clips: Vec<Vec<rivlet.path.Segment>>
+    /// The design, which every pose starts from.
+    priv base: Vec<Props>
+    /// What was on screen when the last transition fired. Blending starts there and not in the old
+    /// state's animation, so a transition that interrupts another one does not jump.
+    priv shown: Vec<Props>
+    priv morphs: Vec<Morph>
+    pub nested: Vec<Nested>
+    /// Nodes in the scenes made before this one, so that every node drawn has a number of its own.
+    pub first: u64
+}
+
+pub fn Scene.of(doc: rivlet.Document) -> Scene fails { rivlet.path.Malformed } {
+    let count: u64 = 0
+    build(doc.components, doc.nodes, doc.timelines, mut count)?
+}
+
+priv fn build(components: [rivlet.Component], nodes: [rivlet.Node], timelines: [rivlet.Timeline], mut count: u64) -> Scene fails { rivlet.path.Malformed } {
+    let first = count
+    count += nodes.len()
+    let base: Vec<Props> = [Props.of(n) for n in nodes]
+    let s = Scene { outlines: [], pose: base.clone(), shown: base.clone(), base, clips: [], morphs: [], nested: [], first }
+    for i in 0..nodes.len() {
+        let n = nodes[i]
+        let segs = rivlet.path.from_shape(n.shape)?
+        if timelines.any({ t => t.tracks.view_of().any({ k => k.node == i && k.property is .PathData }) }) {
+            let rest = rivlet.morph.form(segs)
+            s.morphs.push(Morph { node: i, stroked: n.stroke.is_some(), now: [], shown: [], rest })
+        }
+        s.outlines.push(Outline.of(segs, n.stroke.is_some()))
+        s.clips.push(if n.clip is .Some(c) { rivlet.path.from_shape(c.shape)? } else { [] })
+        if n.shape is .Instance { component, timeline, offset_ms, speed } {
+            let c = components[component]
+            s.nested.push(Nested { node: i, component, timeline, offset_ms, speed, scene: build(components, c.nodes, c.timelines, mut count)? })
+        }
+    }
+    s
+}
+
+/// Poses the nodes as `tracks` have them at time `at`, and the rest as designed.
+pub fn Scene.show(mut s: Scene, tracks: [rivlet.Track], at: f64) {
+    let _ = std.slice.copy_from(mut s.pose, s.base)
+    for i in 0..s.morphs.len() { s.morphs[i].now = s.morphs[i].rest.clone() }
+    for t in tracks {
+        if t.property is .PathData {
+            let (from, to, part) = rivlet.ease.around(t.keys, at)
+            let i = s.morphs.view_of().find_index({ m => m.node == t.node }) ?? continue
+            s.morphs[i].now = rivlet.morph.mix(t.paths[from].form, t.paths[to].form, part)
+        } else {
+            s.pose[t.node].set(t.property, rivlet.ease.sample(t.keys, at))
+        }
+    }
+}
+
+/// Keeps what is on screen, for `blend` to start from.
+pub fn Scene.remember(mut s: Scene) {
+    let _ = std.slice.copy_from(mut s.shown, s.pose)
+    for i in 0..s.morphs.len() { s.morphs[i].shown = s.morphs[i].now.clone() }
+}
+
+/// Goes back to part `t` of the way from the remembered pose to this one.
+pub fn Scene.blend(mut s: Scene, t: f64) {
+    for i in 0..s.pose.len() { s.pose[i] = s.shown[i].mix(s.pose[i], t) }
+    for i in 0..s.morphs.len() { s.morphs[i].now = rivlet.morph.mix(s.morphs[i].shown, s.morphs[i].now, t) }
+}
+
+/// Finishes a pose: draws up the morphed outlines, and poses every instance as it is when the clock
+/// out here says `clock`.
+pub fn Scene.settle(mut s: Scene, components: [rivlet.Component], clock: f64) {
+    for i in 0..s.morphs.len() {
+        let node = s.morphs[i].node
+        s.outlines[node] = Outline.of(rivlet.morph.segments(s.morphs[i].now), s.morphs[i].stroked)
+    }
+    for i in 0..s.nested.len() {
+        let own = s.nested[i].offset_ms + clock * s.nested[i].speed
+        let c = components[s.nested[i].component]
+        if s.nested[i].timeline is .Some(t) { s.nested[i].scene.show(c.timelines[t].tracks, c.timelines[t].local_time(own)) }
+        s.nested[i].scene.settle(components, own)
+    }
+}
+
+/// Whether an instance that can be seen will still change by itself.
+pub fn Scene.is_moving(s: Scene, components: [rivlet.Component], nodes: [rivlet.Node], clock: f64) -> bool {
+    s.nested.view_of().any { n =>
+        let own = n.offset_ms + clock * n.speed
+        let c = components[n.component]
+        let moves = n.speed > 0.0 && (if n.timeline is .Some(t) { c.timelines[t].is_moving(own) } else { false })
+        s.is_shown(nodes, n.node) && (moves || n.scene.is_moving(components, c.nodes, own))
+    }
+}
+
+/// Neither the node nor a group around it is hidden.
+priv fn Scene.is_shown(s: Scene, nodes: [rivlet.Node], node: u64) -> bool {
+    for i in 0..node + 1 {
+        if nodes[i].end > node && !(nodes[i].visible && s.pose[i].opacity > 0.0) { return false }
+    }
+    true
+}
+
+/// The scene inside the instance `node`.
+pub fn Scene.inside(s: Scene, node: u64) -> Option<view Nested> {
+    let i = s.nested.view_of().find_index({ n => n.node == node }) ?? return .None
+    .Some(s.nested[i])
+}
+
+// Pointing
+
+/// Whether `at`, in artboard coordinates, is over something drawn by `target` or its descendants.
+/// Fills are tested by their shape, strokes without a fill by their bounding box.
+pub fn hits(doc: rivlet.Document, scene: Scene, target: u64, at: rivlet.Point) -> bool {
+    hits_within(doc, doc.nodes, scene, 0, doc.nodes.len(), .Some(target), rivlet.Matrix {}, at)
+}
+
+/// Without a target, everything counts.
+priv fn hits_within(doc: rivlet.Document, nodes: [rivlet.Node], scene: Scene, first: u64, end: u64, target: Option<u64>, parent: rivlet.Matrix, at: rivlet.Point) -> bool {
+    let i = first
+    while i < end {
+        let n = nodes[i]
+        // Either on the way down to the target, or at it or below it.
+        let related = if target is .Some(t) { (t >= i && t < n.end) || (i > t && i < nodes[t].end) } else { true }
+        if related && n.visible {
+            let m = parent.times(scene.pose[i].matrix(n.transform))
+            if m.inverse() is .Some(back) && scene.lets_through(n, i, back.apply(at)) {
+                let hit = match n.shape {
+                    .Group => hits_within(doc, nodes, scene, i + 1, n.end, target, m, at),
+                    .Instance { .. } => hits_inside(doc, scene, i, m, at),
+                    _ => hits_shape(n, scene.pose[i], scene.outlines[i], back.apply(at)),
+                }
+                if hit { return true }
+            }
+        }
+        i = n.end
+    }
+    false
+}
+
+priv fn hits_inside(doc: rivlet.Document, scene: Scene, node: u64, m: rivlet.Matrix, at: rivlet.Point) -> bool {
+    let .Some(n) = scene.inside(node) else { return false }
+    let nodes: [rivlet.Node] = doc.components[n.component].nodes
+    hits_within(doc, nodes, n.scene, 0, nodes.len(), .None, m, at)
+}
+
+/// Whether the node's clip, if it has one, leaves the point to be seen.
+priv fn Scene.lets_through(s: Scene, n: rivlet.Node, node: u64, at: rivlet.Point) -> bool {
+    if n.clip is .Some(c) { rivlet.path.covers(s.clips[node], c.rule, at) } else { true }
+}
+
+priv fn hits_shape(n: rivlet.Node, p: Props, o: Outline, at: rivlet.Point) -> bool {
+    let .Some(box) = o.bounds else { return false }
+    if n.fill is .Gradient(_) || p.fill.a > 0 { return box.contains(at) && rivlet.path.covers(o.segs, n.fill_rule, at) }
+    n.stroke.is_some() && box.grown(p.stroke_width / 2.0).contains(at)
+}
+
+// For editors
+
+/// The last one drawn that is under `at`. Stricter than `hits`: a stroke that is trimmed away or
+/// see-through is not there. An instance is found as a whole.
+pub fn topmost(doc: rivlet.Document, scene: Scene, at: rivlet.Point) -> Option<u64> {
+    topmost_within(doc, scene, 0, doc.nodes.len(), rivlet.Matrix {}, at)
+}
+
+priv fn topmost_within(doc: rivlet.Document, scene: Scene, first: u64, end: u64, parent: rivlet.Matrix, at: rivlet.Point) -> Option<u64> {
+    let found: Option<u64> = .None
+    let i = first
+    while i < end {
+        let n = doc.nodes[i]
+        let p = scene.pose[i]
+        let index = i
+        i = n.end
+        if !n.visible || !(p.opacity > 0.0) { continue }
+        let m = parent.times(p.matrix(n.transform))
+        let back = m.inverse() ?? continue
+        if !scene.lets_through(n, index, back.apply(at)) { continue }
+        match n.shape {
+            .Group => {
+                if topmost_within(doc, scene, index + 1, n.end, m, at) is .Some(below) { found = .Some(below) }
+            }
+            .Instance { .. } => {
+                if hits_inside(doc, scene, index, m, at) { found = .Some(index) }
+            }
+            _ => {
+                let filled = n.fill is .Gradient(_) || p.fill.a > 0
+                let stroked = p.has_stroke(n) && p.trim_start != p.trim_end
+                if (filled || stroked) && hits_shape(n, p, scene.outlines[index], back.apply(at)) { found = .Some(index) }
+            }
+        }
+    }
+    found
+}
+
+/// The tight box around what a node shows after `m`, which stands in for the node's own matrix.
+/// `.None` when there is nothing to see: an empty group or path. A clip makes it smaller.
+pub fn box_of(doc: rivlet.Document, scene: Scene, node: u64, m: rivlet.Matrix) -> Option<rivlet.path.Bounds> { box_within(doc, doc.nodes, scene, node, m) }
+
+priv fn box_within(doc: rivlet.Document, nodes: [rivlet.Node], scene: Scene, node: u64, m: rivlet.Matrix) -> Option<rivlet.path.Bounds> {
+    let n = nodes[node]
+    let all: Option<rivlet.path.Bounds> = match n.shape {
+        .Group => box_around(doc, nodes, scene, node + 1, n.end, m),
+        .Instance { component, .. } => {
+            let inner: [rivlet.Node] = doc.components[component].nodes
+            if scene.inside(node) is .Some(s) { box_around(doc, inner, s.scene, 0, inner.len(), m) } else { Option<rivlet.path.Bounds>.None }
+        }
+        _ => rivlet.path.bounds([s.moved(m) for s in scene.outlines[node].segs]),
+    }
+    if n.clip.is_none() { return all }
+    let a = all ?? return .None
+    let c = rivlet.path.bounds([s.moved(m) for s in scene.clips[node]]) ?? return .None
+    a.common(c)
+}
+
+/// The box around the siblings from `first` up to `end`.
+priv fn box_around(doc: rivlet.Document, nodes: [rivlet.Node], scene: Scene, first: u64, end: u64, m: rivlet.Matrix) -> Option<rivlet.path.Bounds> {
+    let all: Option<rivlet.path.Bounds> = .None
+    let i = first
+    while i < end {
+        let child = nodes[i]
+        if child.visible && box_within(doc, nodes, scene, i, m.times(scene.pose[i].matrix(child.transform))) is .Some(b) {
+            all = .Some(if all is .Some(a) { a.joined(b) } else { b })
+        }
+        i = child.end
+    }
+    all
+}

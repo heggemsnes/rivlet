@@ -1,0 +1,75 @@
+namespace rivlet.path
+
+priv fn near(a: rivlet.Point, x: f64, y: f64) -> bool { std.f64.abs(a.x - x) < 1e-6 && std.f64.abs(a.y - y) < 1e-6 }
+
+priv fn end_of(s: Segment) -> rivlet.Point {
+    match s {
+        .Move(to) | .Line(to) => to,
+        .Quad { to, .. } => to,
+        .Cubic { to, .. } => to,
+        .Close => pt(-1.0, -1.0),
+    }
+}
+
+test "absolute and relative commands draw the same" {
+    let absolute = parse("M10 20 L30 40 H50 V60 C1 2 3 4 5 6 S7 8 9 10 Q11 12 13 14 T15 16 Z")?
+    let relative = parse("m10,20l20,20h20v20c-49-58-47-56-45-54s2 2 4 4q2 2 4 4t2 2z")?
+    assert absolute.len() == 9
+    assert absolute == relative
+    // S and T mirror the control point before them.
+    assert absolute[5] == .Cubic { c1: pt(7.0, 8.0), c2: pt(7.0, 8.0), to: pt(9.0, 10.0) }
+    assert absolute[7] == .Quad { c: pt(15.0, 16.0), to: pt(15.0, 16.0) }
+}
+
+test "numbers may lean on each other" {
+    assert parse("M.5.5-1-2")? == [.Move(pt(0.5, 0.5)), .Line(pt(-1.0, -2.0))]
+    assert parse("M1e1,2E-1 3. +4")? == [.Move(pt(10.0, 0.2)), .Line(pt(3.0, 4.0))]
+    // More pairs after m are relative lines; a new command after z starts where the loop did.
+    assert parse("m1 1 1 1zl2 0")? == [.Move(pt(1.0, 1.0)), .Line(pt(2.0, 2.0)), .Close, .Line(pt(3.0, 1.0))]
+}
+
+test "arcs become cubics that stay on the circle" {
+    // Flags packed against the numbers, as optimisers write them.
+    let half = parse("M0 50A50 50 0 01100 50")?
+    assert half.len() == 3
+    assert near(end_of(half[1]), 50.0, 0.0) && near(end_of(half[2]), 100.0, 50.0)
+    let pen = pt(0.0, 50.0)
+    for s in half {
+        if s is .Cubic { c1, c2, to } {
+            for i in 0..=8 {
+                let p = cubic_at(pen, c1, c2, to, i.to_f64() / 8.0)
+                assert std.f64.abs(std.f64.hypot(p.x - 50.0, p.y - 50.0) - 50.0) < 0.02
+            }
+            pen = to
+        }
+    }
+    // The other way round, the large way round, and a radius that is too small to reach.
+    assert near(end_of(parse("M0 50A50 50 0 0 0 100 50")?[1]), 50.0, 100.0)
+    assert parse("M50 0A50 50 0 1 1 0 50")?.len() == 4
+    assert near(end_of(parse("M0 0A1 1 0 0 1 100 0")?[1]), 50.0, -50.0)
+    assert parse("M0 0A0 5 0 0 1 9 9")? == [.Move(pt(0.0, 0.0)), .Line(pt(9.0, 9.0))]
+}
+
+test "broken path data says where it broke" {
+    for (d, at) in [("L1 1", 0u64), ("M1", 2), ("M1 1L", 5), ("M1 1 Z 5", 7), ("M1 1 X", 5), ("M0 0A1 1 0 2 0 1 1", 11), ("M1e999 0", 1)] {
+        assert (try parse(d)).err() == .Some(Malformed { at })
+    }
+    assert parse("")?.is_empty() && parse("  ")?.is_empty()
+}
+
+test "bounds hug the curve" {
+    let b = bounds(parse("M0 0C0 40 100 40 100 0")?) ?? Bounds { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }
+    assert b.x0 == 0.0 && b.x1 == 100.0 && b.y0 == 0.0
+    assert std.f64.abs(b.y1 - 30.0) < 1e-9
+    let circle = bounds(from_shape(.Circle { cx: 5.0, cy: 5.0, r: 5.0 })?) ?? b
+    assert std.f64.abs(circle.x1 - 10.0) < 1e-9 && std.f64.abs(circle.y0) < 1e-9
+    assert bounds(parse("M1 1")?).is_none()
+}
+
+test "a point is inside by the fill rule" {
+    let ring = parse("M0 0H10V10H0ZM2 2H8V8H2Z")?
+    assert covers(ring, .NonZero, pt(5.0, 5.0)) && !covers(ring, .EvenOdd, pt(5.0, 5.0))
+    assert covers(ring, .EvenOdd, pt(1.0, 5.0)) && !covers(ring, .NonZero, pt(11.0, 5.0))
+    let circle = from_shape(.Circle { cx: 0.0, cy: 0.0, r: 10.0 })?
+    assert covers(circle, .NonZero, pt(6.9, 6.9)) && !covers(circle, .NonZero, pt(7.3, 7.3))
+}

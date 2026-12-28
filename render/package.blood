@@ -1,0 +1,7 @@
+/// Draws the engine's frames as pixels, for the command line and the MCP server. One thread and no
+/// host access, so that it builds for wasm32 with no imports. No page ever loads it.
+Package {
+    name: "rivlet_render"
+    caps: []
+    deps: [Dep { name: "rivlet", caps: [] }]
+}

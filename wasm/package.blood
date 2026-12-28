@@ -1,0 +1,9 @@
+/// The freestanding wasm32 module: a C ABI over the engine, with no imports.
+Package {
+    name: "rivlet_wasm"
+    src: "."
+    entry: "rivlet_wasm.rivlet_abi"
+    deps: [Dep { name: "rivlet", caps: [] }, Dep { name: "rivlet_render", caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["rivlet_*", "blood_alloc", "blood_free"] }
+}

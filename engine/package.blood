@@ -1,0 +1,6 @@
+/// The Rivlet engine: format, SVG import, scene maths, state machine and draw commands.
+/// It has no dependencies and no host access, so it builds for wasm32 with no imports.
+Package {
+    name: "rivlet"
+    caps: []
+}

@@ -1,0 +1,207 @@
+/// `RV2D`, the draw command buffer. Everything is a little-endian 32-bit word, so a host reads it
+/// through one `Uint32Array` and one `Float32Array` over the same memory. `docs/format.md` lists the
+/// commands.
+namespace rivlet.rv2d
+
+pub const MAGIC: u32 = 0x4432_5652 // "RV2D"
+pub const VERSION: u32 = 2
+pub const HEADER_WORDS: u64 = 4
+
+pub const SAVE: u32 = 1
+pub const RESTORE: u32 = 2
+pub const TRANSFORM: u32 = 3 // a b c d e f
+pub const ALPHA: u32 = 4 // alpha
+pub const BEGIN_PATH: u32 = 5
+pub const MOVE_TO: u32 = 6 // x y
+pub const LINE_TO: u32 = 7 // x y
+pub const QUAD_TO: u32 = 8 // cx cy x y
+pub const BEZIER_TO: u32 = 9 // c1x c1y c2x c2y x y
+pub const CLOSE_PATH: u32 = 10
+pub const FILL_RGBA: u32 = 11 // 0xRRGGBBAA
+pub const STROKE_RGBA: u32 = 12 // 0xRRGGBBAA
+pub const LINEAR_GRADIENT: u32 = 13 // id x0 y0 x1 y1 n (offset 0xRRGGBBAA)*n; sets the fill
+pub const LINE_STYLE: u32 = 14 // width cap join
+pub const FILL: u32 = 15 // rule
+pub const STROKE: u32 = 16
+pub const RADIAL_GRADIENT: u32 = 17 // id cx cy r fx fy n (offset 0xRRGGBBAA)*n; sets the fill
+pub const STROKE_GRADIENT: u32 = 18 // the gradient just set becomes the stroke's paint
+pub const CLIP: u32 = 19 // rule; cuts to the current path until the RESTORE
+
+/// The words of one frame, and a trimmed path in the making. Both keep their memory between frames.
+pub struct Encoder {
+    pub bytes: std.bytes.Bytes
+    priv trimmed: Vec<rivlet.path.Segment>
+}
+
+pub fn Encoder.new() -> Encoder { Encoder { bytes: std.bytes.Bytes.new(), trimmed: [] } }
+
+priv fn Encoder.word(mut e: Encoder, v: u32) { e.bytes.push_u32_le(v) }
+priv fn Encoder.number(mut e: Encoder, v: f64) { e.bytes.push_u32_le(v.to_f32().to_bits()) }
+priv fn Encoder.point(mut e: Encoder, p: rivlet.Point) {
+    e.number(p.x)
+    e.number(p.y)
+}
+
+/// Replaces the buffer with one frame: magic, version, artboard width and height, then commands.
+pub fn Encoder.frame(mut e: Encoder, doc: rivlet.Document, scene: rivlet.scene.Scene) {
+    e.bytes.clear()
+    e.word(MAGIC)
+    e.word(VERSION)
+    e.number(doc.width)
+    e.number(doc.height)
+    if doc.background is .Some(c) {
+        let corner = rivlet.Point { x: doc.width, y: doc.height }
+        e.word(ALPHA)
+        e.number(1.0)
+        e.path([
+            .Move(rivlet.Point { x: 0.0, y: 0.0 }),
+            .Line(rivlet.Point { x: corner.x, y: 0.0 }),
+            .Line(corner),
+            .Line(rivlet.Point { x: 0.0, y: corner.y }),
+            .Close,
+        ])
+        e.word(FILL_RGBA)
+        e.word(rivlet.color.pack(c))
+        e.word(FILL)
+        e.word(0)
+    }
+    e.nodes(doc, doc.nodes, scene, 0, doc.nodes.len(), 1.0)
+}
+
+/// Draws the siblings from `first` up to `end`, each with its descendants. Opacity is multiplied
+/// down the tree and set for every shape.
+priv fn Encoder.nodes(mut e: Encoder, doc: rivlet.Document, nodes: [rivlet.Node], scene: rivlet.scene.Scene, first: u64, end: u64, alpha: f64) {
+    let i = first
+    while i < end {
+        let n = nodes[i]
+        let p = scene.pose[i]
+        let opacity = alpha * std.f64.clamp(p.opacity, 0.0, 1.0)
+        let m = p.matrix(n.transform)
+        // Nothing shows through a flat matrix. Canvas would draw odd strokes, so leave it out.
+        if n.visible && opacity > 0.0 && m.inverse().is_some() {
+            let moved = m != rivlet.Matrix {}
+            if moved || n.clip.is_some() { e.word(SAVE) }
+            if moved {
+                e.word(TRANSFORM)
+                for v in [m.a, m.b, m.c, m.d, m.e, m.f] { e.number(v) }
+            }
+            if n.clip is .Some(c) {
+                e.path(scene.clips[i])
+                e.word(CLIP)
+                e.rule(c.rule)
+            }
+            match n.shape {
+                .Group => e.nodes(doc, nodes, scene, i + 1, n.end, opacity),
+                .Instance { .. } => {
+                    if scene.inside(i) is .Some(s) {
+                        let inner: [rivlet.Node] = doc.components[s.component].nodes
+                        e.nodes(doc, inner, s.scene, 0, inner.len(), opacity)
+                    }
+                }
+                _ => e.shape(n, scene.first + i, p, scene.outlines[i], opacity),
+            }
+            if moved || n.clip.is_some() { e.word(RESTORE) }
+        }
+        i = n.end
+    }
+}
+
+priv fn Encoder.shape(mut e: Encoder, n: rivlet.Node, number: u64, p: rivlet.scene.Props, o: rivlet.scene.Outline, opacity: f64) {
+    if o.segs.is_empty() { return }
+    let filled = n.fill is .Gradient(_) || p.fill.a > 0
+    let stroked = p.has_stroke(n)
+    if !filled && !stroked { return }
+    e.word(ALPHA)
+    e.number(opacity)
+    if filled {
+        e.path(o.segs)
+        if n.fill is .Gradient(g) {
+            e.gradient(g, 2 * number)
+        } else {
+            e.word(FILL_RGBA)
+            e.word(rivlet.color.pack(p.fill))
+        }
+        e.word(FILL)
+        e.rule(n.fill_rule)
+    }
+    let .Some(style) = n.stroke else { return }
+    if !stroked { return }
+    if !rivlet.trim.is_whole(p.trim_start, p.trim_end) {
+        let part = std.mem.take(mut e.trimmed)
+        o.measure.window(p.trim_start, p.trim_end, p.trim_offset, mut part)
+        let empty = part.is_empty()
+        if !empty { e.path(part) }
+        e.trimmed = part
+        if empty { return }
+    } else if !filled {
+        e.path(o.segs)
+    }
+    if n.stroke_gradient is .Some(g) {
+        e.gradient(g, 2 * number + 1)
+        e.word(STROKE_GRADIENT)
+    } else {
+        e.word(STROKE_RGBA)
+        e.word(rivlet.color.pack(p.stroke))
+    }
+    e.word(LINE_STYLE)
+    e.number(p.stroke_width)
+    e.word(match style.cap { .Butt => 0, .Round => 1, .Square => 2 })
+    e.word(match style.join { .Miter => 0, .Round => 1, .Bevel => 2 })
+    e.word(STROKE)
+}
+
+priv fn Encoder.rule(mut e: Encoder, rule: rivlet.FillRule) { e.word(if rule is .EvenOdd { 1 } else { 0 }) }
+
+/// A gradient never changes while the document is open, so a host may keep what it makes of `id`.
+priv fn Encoder.gradient(mut e: Encoder, g: rivlet.Gradient, id: u64) {
+    match g.line {
+        .Linear { from, to } => {
+            e.word(LINEAR_GRADIENT)
+            e.word(id.to_u32())
+            e.point(from)
+            e.point(to)
+        }
+        .Radial { center, radius, focus } => {
+            e.word(RADIAL_GRADIENT)
+            e.word(id.to_u32())
+            e.point(center)
+            e.number(radius)
+            // A focus on the edge or outside would make a cone, which SVG does not draw.
+            let far = rivlet.length(focus.x - center.x, focus.y - center.y) / (0.99 * radius)
+            e.point(if far > 1.0 { center.towards(focus, 1.0 / far) } else { focus })
+        }
+    }
+    e.word(g.stops.len().to_u32())
+    for s in g.stops {
+        e.number(s.offset)
+        e.word(rivlet.color.pack(s.color))
+    }
+}
+
+priv fn Encoder.path(mut e: Encoder, segs: [rivlet.path.Segment]) {
+    e.word(BEGIN_PATH)
+    for s in segs {
+        match s {
+            .Move(to) => {
+                e.word(MOVE_TO)
+                e.point(to)
+            }
+            .Line(to) => {
+                e.word(LINE_TO)
+                e.point(to)
+            }
+            .Quad { c, to } => {
+                e.word(QUAD_TO)
+                e.point(c)
+                e.point(to)
+            }
+            .Cubic { c1, c2, to } => {
+                e.word(BEZIER_TO)
+                e.point(c1)
+                e.point(c2)
+                e.point(to)
+            }
+            .Close => e.word(CLOSE_PATH),
+        }
+    }
+}

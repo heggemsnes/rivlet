@@ -1,0 +1,128 @@
+namespace rivlet.rv2d
+
+priv fn word_at(b: [u8], i: u64) -> u32 {
+    b[i * 4].to_u32() | (b[i * 4 + 1].to_u32() << 8) | (b[i * 4 + 2].to_u32() << 16) | (b[i * 4 + 3].to_u32() << 24)
+}
+
+priv fn number_at(b: [u8], i: u64) -> f64 { std.f32.from_bits(word_at(b, i)).to_f64() }
+
+/// Arguments of each command, by opcode; a gradient has more.
+priv fn arguments(b: [u8], at: u64) -> u64 {
+    let counts: [u64; 20] = [0, 0, 0, 6, 1, 0, 2, 2, 4, 6, 0, 1, 1, 6, 3, 1, 0, 7, 0, 1]
+    let op = word_at(b, at)
+    let n = counts[op.to_u64()]
+    if op == LINEAR_GRADIENT || op == RADIAL_GRADIENT { n + 2 * word_at(b, at + n).to_u64() } else { n }
+}
+
+priv fn opcodes(b: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i = HEADER_WORDS
+    while i < b.len() / 4 {
+        out.push(word_at(b, i))
+        i += 1 + arguments(b, i)
+    }
+    assert i == b.len() / 4
+    out
+}
+
+/// Position of the first command `op`.
+priv fn find(b: [u8], op: u32) -> u64 {
+    let i = HEADER_WORDS
+    while word_at(b, i) != op { i += 1 + arguments(b, i) }
+    i
+}
+
+priv fn board(nodes: str) -> rivlet.Player fails { rivlet.format.Invalid, rivlet.path.Malformed } {
+    rivlet.Player.new(rivlet.format.parse("{\"version\":1,\"artboard\":{\"width\":64,\"height\":32},\"nodes\":[$nodes]}")?)?
+}
+
+test "a frame is a header and commands" {
+    let p = board(r##"{ "id": "a", "type": "path", "d": "M1 2L3 4Q5 6 7 8C1 2 3 4 5 6Z", "fill": "#11223344",
+        "transform": { "x": 5 }, "opacity": 0.5, "stroke": { "color": "#abcdef", "width": 1.5, "cap": "square", "join": "round" } }"##)?
+    let b = p.render()
+    assert b[..4] == b"RV2D"[..]
+    assert word_at(b, 1) == VERSION && number_at(b, 2) == 64.0 && number_at(b, 3) == 32.0
+    // The path is sent once and used for both the fill and the stroke.
+    assert opcodes(b) == [
+        SAVE, TRANSFORM, ALPHA, BEGIN_PATH, MOVE_TO, LINE_TO, QUAD_TO, BEZIER_TO, CLOSE_PATH, FILL_RGBA, FILL, STROKE_RGBA, LINE_STYLE, STROKE,
+        RESTORE,
+    ]
+    let t = find(b, TRANSFORM)
+    assert [number_at(b, t + 1 + i) for i in 0..6] == [1.0, 0.0, 0.0, 1.0, 5.0, 0.0]
+    assert number_at(b, find(b, ALPHA) + 1) == 0.5
+    assert word_at(b, find(b, FILL_RGBA) + 1) == 0x11223344
+    assert word_at(b, find(b, STROKE_RGBA) + 1) == 0xabcdefff
+    let l = find(b, LINE_STYLE)
+    assert number_at(b, l + 1) == 1.5 && word_at(b, l + 2) == 2 && word_at(b, l + 3) == 1
+    let c = find(b, BEZIER_TO)
+    assert [number_at(b, c + 1 + i) for i in 0..6] == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+}
+
+test "a trimmed stroke gets its own path, and the fill stays whole" {
+    let p = board(r##"{ "id": "a", "type": "path", "d": "M0 0H40", "fill": "red", "stroke": { "color": "red", "trimEnd": 0.25 } }"##)?
+    let b = p.render()
+    assert opcodes(b) == [ALPHA, BEGIN_PATH, MOVE_TO, LINE_TO, FILL_RGBA, FILL, BEGIN_PATH, MOVE_TO, LINE_TO, STROKE_RGBA, LINE_STYLE, STROKE]
+    let first = find(b, LINE_TO)
+    assert number_at(b, first + 1) == 40.0 && number_at(b, first + 11 + 1) == 10.0
+}
+
+test "gradients carry their stops and an id to keep them by" {
+    let p = board(r##"{ "id": "a", "type": "group" }, { "id": "b", "type": "circle", "r": 1, "fillRule": "evenodd",
+        "fill": { "type": "linearGradient", "x1": 1, "y1": 2, "x2": 3, "y2": 4, "stops": [ { "offset": 0, "color": "red" }, { "offset": 1, "color": "blue" } ] } }"##)?
+    let b = p.render()
+    let g = find(b, LINEAR_GRADIENT)
+    assert word_at(b, g + 1) == 2 && number_at(b, g + 5) == 4.0 && word_at(b, g + 6) == 2
+    assert number_at(b, g + 9) == 1.0 && word_at(b, g + 10) == 0x0000ffff
+    assert word_at(b, find(b, FILL) + 1) == 1
+}
+
+test "groups multiply opacity, and what cannot be seen is left out" {
+    let p = board(r##"{ "id": "g", "type": "group", "opacity": 0.5, "children": [ { "id": "a", "type": "circle", "r": 1, "fill": "red", "opacity": 0.5 } ] },
+        { "id": "h", "type": "group", "visible": false, "children": [ { "id": "b", "type": "circle", "r": 1, "fill": "red" } ] },
+        { "id": "c", "type": "circle", "r": 1, "fill": "red", "opacity": 0 }, { "id": "d", "type": "circle", "r": 1, "fill": "red", "transform": { "scaleX": 0 } },
+        { "id": "e", "type": "circle", "r": 1 }, { "id": "f", "type": "circle", "r": 0, "fill": "red" }"##)?
+    let b = p.render()
+    assert number_at(b, find(b, ALPHA) + 1) == 0.25
+    let fills: u64 = 0
+    for op in opcodes(b) {
+        if op == FILL { fills += 1 }
+    }
+    assert fills == 1
+}
+
+test "a stroke without a fill is hit within its box" {
+    let p = board(r##"{ "id": "g", "type": "group", "transform": { "x": 100 }, "children": [
+        { "id": "line", "type": "path", "d": "M0 0H10", "stroke": { "color": "red", "width": 4 } } ] }"##)?
+    let scene = rivlet.scene.Scene.of(p.doc)?
+    assert rivlet.scene.hits(p.doc, scene, 0, rivlet.Point { x: 105.0, y: 1.5 }) && rivlet.scene.hits(p.doc, scene, 1, rivlet.Point { x: 105.0, y: 1.5 })
+    assert !rivlet.scene.hits(p.doc, scene, 0, rivlet.Point { x: 105.0, y: 2.5 }) && !rivlet.scene.hits(p.doc, scene, 0, rivlet.Point { x: 5.0, y: 0.0 })
+}
+
+test "a radial gradient can fill and stroke, and keeps its focus inside" {
+    let p = board(r##"{ "id": "a", "type": "group" }, { "id": "b", "type": "circle", "r": 1,
+        "fill": { "type": "radialGradient", "cx": 1, "cy": 2, "r": 10, "fx": 101, "stops": [ { "offset": 0, "color": "red" } ] },
+        "stroke": { "width": 2, "gradient": { "type": "linearGradient", "x1": 0, "y1": 0, "x2": 1, "y2": 0, "stops": [ { "offset": 1, "color": "blue" } ] } } }"##)?
+    let b = p.render()
+    let g = find(b, RADIAL_GRADIENT)
+    assert word_at(b, g + 1) == 2 && [number_at(b, g + 2 + i) for i in 0..3] == [1.0, 2.0, 10.0]
+    assert std.f64.abs(number_at(b, g + 5) - 10.9) < 1e-5 && number_at(b, g + 6) == 2.0 && word_at(b, g + 7) == 1
+    let s = find(b, LINEAR_GRADIENT)
+    assert word_at(b, s + 1) == 3
+    assert opcodes(b)[7..] == [CLOSE_PATH, RADIAL_GRADIENT, FILL, LINEAR_GRADIENT, STROKE_GRADIENT, LINE_STYLE, STROKE]
+}
+
+test "a clip lasts for the node and its descendants" {
+    let p = board(r##"{ "id": "g", "type": "group", "clipPath": { "type": "rect", "w": 10, "h": 10, "fillRule": "evenodd" }, "children": [
+        { "id": "a", "type": "path", "d": "M0 0H40V40Z", "fill": "red" } ] }, { "id": "b", "type": "path", "d": "M0 0H4V4Z", "fill": "red" }"##)?
+    let b = p.render()
+    let all = opcodes(b)
+    assert all[..8] == [SAVE, BEGIN_PATH, MOVE_TO, LINE_TO, LINE_TO, LINE_TO, CLOSE_PATH, CLIP] && word_at(b, find(b, CLIP) + 1) == 1
+    // The second shape comes after the clip is gone.
+    let end = all.view_of().find_index({ op => op == RESTORE }) ?? 0
+    assert all[end - 1] == FILL && all[all.len() - 1] == FILL
+    // What is cut away cannot be pointed at.
+    let scene = rivlet.scene.Scene.of(p.doc)?
+    assert rivlet.scene.hits(p.doc, scene, 1, rivlet.Point { x: 9.0, y: 5.0 }) && !rivlet.scene.hits(p.doc, scene, 1, rivlet.Point { x: 20.0, y: 5.0 })
+    assert rivlet.scene.topmost(p.doc, scene, rivlet.Point { x: 20.0, y: 5.0 }).is_none()
+    assert rivlet.scene.box_of(p.doc, scene, 0, rivlet.Matrix {}) == .Some(rivlet.path.Bounds { x0: 0.0, y0: 0.0, x1: 10.0, y1: 10.0 })
+}

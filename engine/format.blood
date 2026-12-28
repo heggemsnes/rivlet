@@ -1,0 +1,926 @@
+/// Reads and writes `.rivlet.json`. A file is either right or refused with one message that says
+/// where; there are no half-read documents. Unknown fields are ignored, so later versions can add
+/// some, but they are not written back.
+namespace rivlet.format
+
+/// Such as `node "arrow": opacity must be a number`.
+@derive(Eq, Show)
+pub struct Invalid { pub what: str }
+
+@inline(never)
+priv fn bad(subject: str, why: str) -> Invalid { Invalid { what: "$subject $why" } }
+
+@inline(never)
+priv fn unknown(key: str, got: str) -> Invalid { Invalid { what: "unknown $key \"$got\"" } }
+
+/// Says where the trouble was. Added on the way out, so that good files pay nothing for it.
+@inline(never)
+priv fn Invalid.within(e: Invalid, place: str) -> Invalid { Invalid { what: "$place: ${e.what}" } }
+
+@inline(never)
+priv fn named(kind: str, name: str) -> str { "$kind \"$name\"" }
+
+/// `node 3`, for things that have no name we could read.
+@inline(never)
+priv fn numbered(kind: str, index: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(kind)
+    out.push_byte(' ')
+    rivlet.number.push_count(mut out, index + 1)
+    std.text.from_utf8_lossy(out)
+}
+
+// Names in the file, by the order of the variants they stand for. Reading and writing share them.
+const SHAPES: [str; 6] = ["group", "path", "rect", "circle", "ellipse", "instance"]
+const GRADIENTS: [str; 2] = ["linearGradient", "radialGradient"]
+const FILL_RULES: [str; 2] = ["nonzero", "evenodd"]
+const CAPS: [str; 3] = ["butt", "round", "square"]
+const JOINS: [str; 3] = ["miter", "round", "bevel"]
+const LOOPS: [str; 3] = ["once", "loop", "pingpong"]
+const KINDS: [str; 3] = ["bool", "trigger", "number"]
+const OPS: [str; 7] = ["eq", "neq", "gt", "lt", "gte", "lte", "triggered"]
+const EVENTS: [str; 4] = ["pointerEnter", "pointerLeave", "pointerDown", "pointerUp"]
+const ACTIONS: [str; 3] = ["setBool", "fireTrigger", "setNumber"]
+const PROPERTIES: [str; 13] = [
+    "x", "y", "rotation", "scaleX", "scaleY", "opacity", "fillColor", "strokeColor", "strokeWidth", "trimStart", "trimEnd", "trimOffset", "d",
+]
+const PROPERTY_LIST: [rivlet.Property; 13] = [
+    .X, .Y, .Rotation, .ScaleX, .ScaleY, .Opacity, .FillColor, .StrokeColor, .StrokeWidth, .TrimStart, .TrimEnd, .TrimOffset, .PathData,
+]
+
+// Fields
+
+@inline(never)
+priv fn number(n: rivlet.json.Value, key: str, fallback: Option<f64>) -> f64 fails { Invalid } {
+    let .Some(v) = n.get(key) else { return fallback ?? fail bad(key, "is missing") }
+    let x = v.as_number() ?? fail bad(key, "must be a number")
+    // No coordinate, duration or stiffness needs more, and squares of these still fit.
+    if std.f64.abs(x) > 1e9 { fail bad(key, "is out of range") }
+    x
+}
+
+@inline(never)
+priv fn number_or(n: rivlet.json.Value, key: str, fallback: f64) -> f64 fails { Invalid } { number(n, key, .Some(fallback))? }
+
+@inline(never)
+priv fn positive(n: rivlet.json.Value, key: str, fallback: Option<f64>) -> f64 fails { Invalid } {
+    let x = number(n, key, fallback)?
+    if x <= 0.0 { fail bad(key, "must be above 0") }
+    x
+}
+
+@inline(never)
+priv fn not_negative(n: rivlet.json.Value, key: str, fallback: Option<f64>) -> f64 fails { Invalid } {
+    let x = number(n, key, fallback)?
+    if x < 0.0 { fail bad(key, "must not be negative") }
+    x
+}
+
+@inline(never)
+priv fn text(n: rivlet.json.Value, key: str, fallback: Option<str>) -> str fails { Invalid } {
+    if n.get(key) is .Some(v) { return v.as_text() ?? fail bad(key, "must be text") }
+    if fallback is .Some(f) { f.clone() } else { fail bad(key, "is missing") }
+}
+
+@inline(never)
+priv fn flag(n: rivlet.json.Value, key: str, fallback: bool) -> bool fails { Invalid } {
+    let .Some(v) = n.get(key) else { return fallback }
+    match v.kind() {
+        .True => true,
+        .False => false,
+        _ => fail bad(key, "must be true or false"),
+    }
+}
+
+@inline(never)
+priv fn object(n: rivlet.json.Value, key: str) -> rivlet.json.Value from { n } fails { Invalid } {
+    let .Some(v) = n.get(key) else { fail bad(key, "is missing") }
+    if !(v.kind() is .Object) { fail bad(key, "must be an object") }
+    v
+}
+
+/// The items of the list `key`. A list that is left out is empty, unless it is `needed`.
+@inline(never)
+priv fn list(n: rivlet.json.Value, key: str, needed: bool) -> Option<rivlet.json.Value> from { n } fails { Invalid } {
+    let .Some(v) = n.get(key) else {
+        if needed { fail bad(key, "is missing") }
+        return .None
+    }
+    if !(v.kind() is .List) { fail bad(key, "must be a list") }
+    .Some(v)
+}
+
+@inline(never)
+priv fn color(n: rivlet.json.Value, key: str) -> Option<rivlet.Rgba> fails { Invalid } {
+    let .Some(v) = n.get(key) else { return .None }
+    let s = v.as_text() ?? fail bad(key, "must be a colour")
+    .Some(rivlet.color.parse(s) ?? fail bad(named(key, s), "is not a colour"))
+}
+
+@inline(never)
+priv fn needed_color(n: rivlet.json.Value, key: str) -> rivlet.Rgba fails { Invalid } { color(n, key)? ?? fail bad(key, "is missing") }
+
+/// Which of `names` the field holds; the first when it is left out and not `needed`.
+@inline(never)
+priv fn choice(n: rivlet.json.Value, key: str, names: [str], needed: bool) -> u64 fails { Invalid } {
+    if !needed && n.get(key).is_none() { return 0 }
+    let s = text(n, key, .None)?
+    names.find_index({ x => x == s }) ?? fail unknown(key, s)
+}
+
+// Reading
+
+pub fn parse(source: [u8]) -> rivlet.Document fails { Invalid } {
+    let json = try { rivlet.json.Document.parse(source)? } catch { e => fail Invalid { what: numbered("not JSON from byte", e.at) } }
+    let root = json.root()
+    if !(root.kind() is .Object) { fail Invalid { what: "the document must be an object" } }
+    if number(root, "version", .None)? != 1.0 { fail Invalid { what: "this version is not supported; the engine reads version 1" } }
+    let doc = rivlet.Document { name: text(root, "name", .Some(""))?, width: 0.0, height: 0.0, nodes: [] }
+    try { read_artboard(object(root, "artboard")?, mut doc)? } catch { e => fail e.within("artboard") }
+    let loads: Vec<Load> = []
+    if list(root, "components", false)? is .Some(l) {
+        let i: u64 = 0
+        while l.next(mut i) is .Some(c) {
+            let read = try { read_component(c, doc.components, mut loads)? } catch { e => fail e.within(name_of("component", c, "id", doc.components.len())) }
+            doc.components.push(read)
+        }
+    }
+    let (nodes, timelines, hashes) = read_drawing(root, doc.components, mut loads)?
+    doc.nodes = nodes
+    doc.timelines = timelines
+    if root.get("stateMachine") is .Some(m) {
+        doc.machine = .Some(try { read_machine(m, doc, hashes)? } catch { e => fail e.within("stateMachine") })
+    }
+    doc
+}
+
+/// What it costs to draw a component: nodes in all, and how deep components are nested in it.
+@derive(Copy)
+priv struct Load { nodes: u64, depth: u64 }
+
+priv fn read_component(c: rivlet.json.Value, before: [rivlet.Component], mut loads: Vec<Load>) -> rivlet.Component fails { Invalid } {
+    let id = text(c, "id", .None)?
+    if id.is_empty() || before.any({ o => o.id == id }) { fail bad("the component", "needs an id of its own") }
+    let (nodes, timelines, _) = read_drawing(c, before, mut loads)?
+    rivlet.Component {
+        name: text(c, "name", .Some(id.clone()))?,
+        width: positive(c, "width", .None)?,
+        height: positive(c, "height", .None)?,
+        nodes,
+        timelines,
+        id,
+    }
+}
+
+/// The nodes and timelines of a component or of the document itself, and the hashes of the node ids.
+priv fn read_drawing(v: rivlet.json.Value, components: [rivlet.Component], mut loads: Vec<Load>) -> (Vec<rivlet.Node>, Vec<rivlet.Timeline>, Vec<u32>) fails { Invalid } {
+    let nodes: Vec<rivlet.Node> = []
+    let hashes: Vec<u32> = []
+    if list(v, "nodes", true)? is .Some(l) { read_nodes(l, components, 0, mut nodes, mut hashes)? }
+    let load = Load { nodes: nodes.len(), depth: 0 }
+    for n in nodes {
+        if n.shape is .Instance { component, .. } {
+            load.nodes += loads[component].nodes
+            load.depth = std.num.max(load.depth, loads[component].depth + 1)
+        }
+    }
+    if load.depth > rivlet.MAX_NESTING { fail Invalid { what: "components are nested too deep" } }
+    if load.nodes > rivlet.MAX_DRAWN { fail Invalid { what: "the instances add up to too many nodes" } }
+    loads.push(load)
+    let timelines: Vec<rivlet.Timeline> = []
+    if list(v, "timelines", false)? is .Some(l) {
+        let i: u64 = 0
+        while l.next(mut i) is .Some(t) {
+            let read = try { read_timeline(t, nodes, timelines, hashes)? } catch { e => fail e.within(name_of("timeline", t, "id", timelines.len())) }
+            timelines.push(read)
+        }
+    }
+    (nodes, timelines, hashes)
+}
+
+/// `node "arrow"`, or `node 3` when the name is missing too.
+@inline(never)
+priv fn name_of(kind: str, v: rivlet.json.Value, key: str, index: u64) -> str {
+    if v.get(key) is .Some(t) {
+        if t.as_text() is .Some(s) { return named(kind, s) }
+    }
+    numbered(kind, index)
+}
+
+priv fn read_artboard(board: rivlet.json.Value, mut doc: rivlet.Document) fails { Invalid } {
+    doc.width = positive(board, "width", .None)?
+    doc.height = positive(board, "height", .None)?
+    doc.background = color(board, "background")?
+}
+
+/// Tells almost all ids apart with one comparison.
+priv fn hash(s: str) -> u32 {
+    let h: u32 = 2_166_136_261
+    for i in 0..s.len() { h = (h ^ s.byte(i).to_u32()).wrapping_mul(16_777_619) }
+    h
+}
+
+priv fn find_node(nodes: [rivlet.Node], hashes: [u32], id: str) -> Option<u64> {
+    let h = hash(id)
+    for i in 0..hashes.len() {
+        if hashes[i] == h && nodes[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+@inline(never)
+priv fn node_index(nodes: [rivlet.Node], hashes: [u32], id: str) -> u64 fails { Invalid } {
+    find_node(nodes, hashes, id) ?? fail bad(named("there is no node", id), "in the document")
+}
+
+priv fn read_nodes(l: rivlet.json.Value, components: [rivlet.Component], depth: u64, mut out: Vec<rivlet.Node>, mut hashes: Vec<u32>) fails { Invalid } {
+    if depth > rivlet.MAX_DEPTH { fail Invalid { what: "groups are nested too deep" } }
+    let i: u64 = 0
+    while l.next(mut i) is .Some(n) {
+        let index = out.len()
+        let node = try { read_node(n, components, index)? } catch { e => fail e.within(name_of("node", n, "id", index)) }
+        if node.id.is_empty() || find_node(out, hashes, node.id).is_some() {
+            fail bad(named("node", node.id), "needs an id of its own")
+        }
+        let is_group = node.shape is .Group
+        hashes.push(hash(node.id))
+        out.push(node)
+        if is_group {
+            if list(n, "children", false)? is .Some(children) { read_nodes(children, components, depth + 1, mut out, mut hashes)? }
+            out[index].end = out.len()
+        }
+    }
+}
+
+priv fn read_node(n: rivlet.json.Value, components: [rivlet.Component], index: u64) -> rivlet.Node fails { Invalid } {
+    let id = text(n, "id", .None)?
+    let shape = match choice(n, "type", SHAPES, true)? {
+        0 => rivlet.Shape.Group,
+        5 => read_instance(n, components)?,
+        kind => read_shape(n, kind)?,
+    }
+    let (stroke, stroke_gradient): (Option<rivlet.Stroke>, Option<rivlet.Gradient>) = if n.get("stroke").is_some() {
+        try { read_stroke(object(n, "stroke")?)? } catch { e => fail e.within("stroke") }
+    } else {
+        (.None, .None)
+    }
+    rivlet.Node {
+        name: text(n, "name", .Some(id.clone()))?,
+        visible: flag(n, "visible", true)?,
+        transform: if n.get("transform").is_some() {
+            try { read_transform(object(n, "transform")?)? } catch { e => fail e.within("transform") }
+        } else {
+            rivlet.Transform {}
+        },
+        opacity: number_or(n, "opacity", 1.0)?,
+        shape,
+        fill: read_fill(n)?,
+        fill_rule: read_rule(n)?,
+        stroke,
+        stroke_gradient,
+        clip: if n.get("clipPath") is .Some(c) { .Some(try { read_clip(n, c)? } catch { e => fail e.within("clipPath") }) } else { .None },
+        end: index + 1,
+        id,
+    }
+}
+
+priv fn read_transform(t: rivlet.json.Value) -> rivlet.Transform fails { Invalid } {
+    rivlet.Transform {
+        x: number_or(t, "x", 0.0)?,
+        y: number_or(t, "y", 0.0)?,
+        rotation: number_or(t, "rotation", 0.0)?,
+        skew_x: number_or(t, "skewX", 0.0)?,
+        scale_x: number_or(t, "scaleX", 1.0)?,
+        scale_y: number_or(t, "scaleY", 1.0)?,
+        pivot_x: number_or(t, "pivotX", 0.0)?,
+        pivot_y: number_or(t, "pivotY", 0.0)?,
+    }
+}
+
+priv fn read_rule(n: rivlet.json.Value) -> rivlet.FillRule fails { Invalid } { if choice(n, "fillRule", FILL_RULES, false)? == 1 { .EvenOdd } else { .NonZero } }
+
+/// Path data, or an object with the fields of a shape and perhaps a `fillRule`.
+priv fn read_clip(n: rivlet.json.Value, c: rivlet.json.Value) -> rivlet.Clip fails { Invalid } {
+    if c.kind() is .Text { return rivlet.Clip { shape: .Path(path_data(n, "clipPath")?.0) } }
+    let kind = choice(object(n, "clipPath")?, "type", SHAPES, true)?
+    if kind == 0 || kind == 5 { fail bad("type", "must be path, rect, circle or ellipse") }
+    rivlet.Clip { shape: read_shape(c, kind)?, rule: read_rule(c)? }
+}
+
+priv fn read_instance(n: rivlet.json.Value, components: [rivlet.Component]) -> rivlet.Shape fails { Invalid } {
+    let id = text(n, "componentId", .None)?
+    let component = components.find_index({ c => c.id == id }) ?? fail bad(named("there is no component", id), "before this one")
+    let timeline: Option<u64> = if components[component].timelines.is_empty() { .None } else { .Some(0) }
+    if n.get("timelineId").is_some() { timeline = .Some(timeline_index(components[component].timelines, n)?) }
+    .Instance { component, timeline, offset_ms: number_or(n, "timeOffsetMs", 0.0)?, speed: not_negative(n, "speed", .Some(1.0))? }
+}
+
+/// The timeline that `n` names.
+@inline(never)
+priv fn timeline_index(timelines: [rivlet.Timeline], n: rivlet.json.Value) -> u64 fails { Invalid } {
+    let wanted = text(n, "timelineId", .None)?
+    timelines.find_index({ t => t.id == wanted }) ?? fail bad(named("there is no timeline", wanted), "in the document")
+}
+
+/// Path data, as written and as segments.
+@inline(never)
+priv fn path_data(n: rivlet.json.Value, key: str) -> (str, Vec<rivlet.path.Segment>) fails { Invalid } {
+    let d = text(n, key, .None)?
+    let segs = try { rivlet.path.parse(d)? } catch { e => fail Invalid { what: "$key ${numbered("is not path data from byte", e.at)}" } }
+    (d, segs)
+}
+
+/// `kind` is a position in `SHAPES`, but not a group or an instance.
+priv fn read_shape(n: rivlet.json.Value, kind: u64) -> rivlet.Shape fails { Invalid } {
+    match kind {
+        1 => .Path(path_data(n, "d")?.0),
+        2 => {
+            // One radius is enough for round corners, as in SVG.
+            let (rx, ry) = if n.get("rx").is_none() { ("ry", "ry") } else if n.get("ry").is_none() { ("rx", "rx") } else { ("rx", "ry") }
+            .Rect {
+                x: number_or(n, "x", 0.0)?,
+                y: number_or(n, "y", 0.0)?,
+                w: not_negative(n, "w", .None)?,
+                h: not_negative(n, "h", .None)?,
+                rx: not_negative(n, rx, .Some(0.0))?,
+                ry: not_negative(n, ry, .Some(0.0))?,
+            }
+        }
+        3 => .Circle { cx: number_or(n, "cx", 0.0)?, cy: number_or(n, "cy", 0.0)?, r: not_negative(n, "r", .None)? },
+        _ => .Ellipse {
+            cx: number_or(n, "cx", 0.0)?,
+            cy: number_or(n, "cy", 0.0)?,
+            rx: not_negative(n, "rx", .None)?,
+            ry: not_negative(n, "ry", .None)?,
+        },
+    }
+}
+
+priv fn read_fill(n: rivlet.json.Value) -> rivlet.Fill fails { Invalid } {
+    let .Some(v) = n.get("fill") else { return .None }
+    if v.kind() is .Object { return .Gradient(try { read_gradient(v)? } catch { e => fail e.within("fill") }) }
+    if v.as_text() is .Some(s) && s == "none" { return .None }
+    .Solid(needed_color(n, "fill")?)
+}
+
+priv fn read_gradient(v: rivlet.json.Value) -> rivlet.Gradient fails { Invalid } {
+    let radial = choice(v, "type", GRADIENTS, true)? == 1
+    let stops: Vec<rivlet.GradientStop> = []
+    let least = 0.0
+    if list(v, "stops", true)? is .Some(l) {
+        let i: u64 = 0
+        while l.next(mut i) is .Some(s) {
+            let offset = number(s, "offset", .None)?
+            if offset < least || offset > 1.0 { fail bad("stops", "must rise from 0 to 1") }
+            least = offset
+            stops.push(rivlet.GradientStop { offset, color: needed_color(s, "color")? })
+        }
+    }
+    if stops.is_empty() { fail bad("stops", "must not be empty") }
+    let line: rivlet.GradientLine = if radial {
+        let center = rivlet.Point { x: number(v, "cx", .None)?, y: number(v, "cy", .None)? }
+        .Radial { center, radius: positive(v, "r", .None)?, focus: rivlet.Point { x: number_or(v, "fx", center.x)?, y: number_or(v, "fy", center.y)? } }
+    } else {
+        .Linear {
+            from: rivlet.Point { x: number(v, "x1", .None)?, y: number(v, "y1", .None)? },
+            to: rivlet.Point { x: number(v, "x2", .None)?, y: number(v, "y2", .None)? },
+        }
+    }
+    rivlet.Gradient { line, stops }
+}
+
+/// A stroke has a `color` or a `gradient`.
+priv fn read_stroke(s: rivlet.json.Value) -> (Option<rivlet.Stroke>, Option<rivlet.Gradient>) fails { Invalid } {
+    let gradient: Option<rivlet.Gradient> = .None
+    if s.get("gradient") is .Some(v) { gradient = .Some(try { read_gradient(v)? } catch { e => fail e.within("gradient") }) }
+    let stroke = rivlet.Stroke {
+        color: if gradient.is_some() { rivlet.color.TRANSPARENT } else { needed_color(s, "color")? },
+        width: not_negative(s, "width", .Some(1.0))?,
+        cap: match choice(s, "cap", CAPS, false)? { 0 => .Butt, 1 => .Round, _ => .Square },
+        join: match choice(s, "join", JOINS, false)? { 0 => .Miter, 1 => .Round, _ => .Bevel },
+        trim_start: number_or(s, "trimStart", 0.0)?,
+        trim_end: number_or(s, "trimEnd", 1.0)?,
+        trim_offset: number_or(s, "trimOffset", 0.0)?,
+    }
+    (.Some(stroke), gradient)
+}
+
+// Timelines
+
+priv fn read_timeline(t: rivlet.json.Value, nodes: [rivlet.Node], before: [rivlet.Timeline], hashes: [u32]) -> rivlet.Timeline fails { Invalid } {
+    let id = text(t, "id", .None)?
+    if id.is_empty() || before.any({ o => o.id == id }) { fail bad("the timeline", "needs an id of its own") }
+    let tracks: Vec<rivlet.Track> = []
+    if list(t, "tracks", true)? is .Some(l) {
+        let i: u64 = 0
+        while l.next(mut i) is .Some(k) {
+            let track = try { read_track(k, nodes, hashes)? } catch { e => fail e.within(name_of("track", k, "nodeId", tracks.len())) }
+            if tracks.view_of().any({ o => o.node == track.node && o.property == track.property }) {
+                fail bad(name_of("track", k, "nodeId", 0), "moves a property that another track moves")
+            }
+            tracks.push(track)
+        }
+    }
+    rivlet.Timeline {
+        name: text(t, "name", .Some(id.clone()))?,
+        duration_ms: positive(t, "durationMs", .None)?,
+        mode: match choice(t, "loop", LOOPS, false)? { 0 => .Once, 1 => .Loop, _ => .PingPong },
+        tracks,
+        id,
+    }
+}
+
+priv fn read_track(k: rivlet.json.Value, nodes: [rivlet.Node], hashes: [u32]) -> rivlet.Track fails { Invalid } {
+    let node = node_index(nodes, hashes, text(k, "nodeId", .None)?)?
+    let index = choice(k, "property", PROPERTIES, true)?
+    let property = PROPERTY_LIST[index]
+    let strokes = property is .StrokeColor | .StrokeWidth | .TrimStart | .TrimEnd | .TrimOffset
+    if strokes && nodes[node].stroke.is_none() { fail bad(PROPERTIES[index], "needs a node with a stroke") }
+    let shaded = (property is .FillColor && nodes[node].fill is .Gradient(_)) || (property is .StrokeColor && nodes[node].stroke_gradient.is_some())
+    if shaded { fail bad(PROPERTIES[index], "cannot animate a gradient") }
+    if property is .PathData && !(nodes[node].shape is .Path(_)) { fail bad("d", "needs a path") }
+    let paths: Vec<rivlet.PathKey> = []
+    let keys: Vec<rivlet.Keyframe> = []
+    if list(k, "keyframes", true)? is .Some(l) {
+        let i: u64 = 0
+        while l.next(mut i) is .Some(f) {
+            let t = not_negative(f, "t", .None)?
+            if !keys.is_empty() && t <= keys[keys.len() - 1].t { fail bad("keyframes", "must be in order of t") }
+            let value: rivlet.Value = if property.is_color() {
+                .Color(needed_color(f, "value")?)
+            } else if property is .PathData {
+                let (d, segs) = path_data(f, "value")?
+                paths.push(rivlet.PathKey { d, form: rivlet.morph.form(segs) })
+                .Path(paths.len() - 1)
+            } else {
+                .Number(number(f, "value", .None)?)
+            }
+            keys.push(rivlet.Keyframe { t, value, ease: read_ease(f)? })
+        }
+    }
+    if keys.is_empty() { fail bad("keyframes", "must not be empty") }
+    rivlet.Track { node, property, keys, paths }
+}
+
+priv fn read_ease(f: rivlet.json.Value) -> rivlet.Ease fails { Invalid } {
+    let .Some(e) = f.get("ease") else { return .Linear }
+    if e.kind() is .Text { return if choice(f, "ease", ["linear", "hold"], true)? == 1 { .Hold } else { .Linear } }
+    if e.get("spring") is .Some(s) { return .Spring { stiffness: positive(s, "stiffness", .None)?, damping: not_negative(s, "damping", .None)? } }
+    let b = e.get("cubicBezier") ?? fail bad("ease", "must be linear, hold, cubicBezier or spring")
+    let v: [f64; 4] = [0.0; 4]
+    let n: u64 = 0
+    let i: u64 = 0
+    while b.next(mut i) is .Some(item) {
+        // The x of a control point stays in the unit range, or the curve would run back in time.
+        let x = item.as_number() ?? 2e3
+        if n > 3 || std.f64.abs(x) > 1e3 || (n % 2 == 0 && (x < 0.0 || x > 1.0)) { fail bad("cubicBezier", "takes [x1, y1, x2, y2] with x from 0 to 1") }
+        v[n] = x
+        n += 1
+    }
+    if n != 4 { fail bad("cubicBezier", "takes [x1, y1, x2, y2] with x from 0 to 1") }
+    .CubicBezier { x1: v[0], y1: v[1], x2: v[2], y2: v[3] }
+}
+
+// State machine
+
+priv fn read_machine(m: rivlet.json.Value, doc: rivlet.Document, hashes: [u32]) -> rivlet.StateMachine fails { Invalid } {
+    let out = rivlet.StateMachine { inputs: [], initial: 0, states: [], transitions: [], listeners: [] }
+    let i: u64 = 0
+    if list(m, "inputs", false)? is .Some(l) {
+        while l.next(mut i) is .Some(v) {
+            let read = try { read_input(v, out)? } catch { e => fail e.within(name_of("input", v, "name", out.inputs.len())) }
+            out.inputs.push(read)
+        }
+    }
+    i = 0
+    if list(m, "states", true)? is .Some(l) {
+        while l.next(mut i) is .Some(v) {
+            let read = try { read_state(v, doc, out)? } catch { e => fail e.within(name_of("state", v, "id", out.states.len())) }
+            out.states.push(read)
+        }
+    }
+    out.initial = state_index(out, text(m, "initialState", .None)?)?
+    i = 0
+    if list(m, "transitions", false)? is .Some(l) {
+        while l.next(mut i) is .Some(v) {
+            let read = try { read_transition(v, out)? } catch { e => fail e.within(numbered("transition", out.transitions.len())) }
+            out.transitions.push(read)
+        }
+    }
+    i = 0
+    if list(m, "listeners", false)? is .Some(l) {
+        while l.next(mut i) is .Some(v) {
+            let read = try { read_listener(v, out, doc, hashes)? } catch { e => fail e.within(numbered("listener", out.listeners.len())) }
+            out.listeners.push(read)
+        }
+    }
+    out
+}
+
+@inline(never)
+priv fn state_index(m: rivlet.StateMachine, id: str) -> u64 fails { Invalid } {
+    m.states.view_of().find_index({ s => s.id == id }) ?? fail bad(named("there is no state", id), "in the document")
+}
+
+/// The input that `n` names.
+@inline(never)
+priv fn input_index(m: rivlet.StateMachine, n: rivlet.json.Value) -> u64 fails { Invalid } {
+    let name = text(n, "input", .None)?
+    m.inputs.view_of().find_index({ i => i.name == name }) ?? fail bad(named("there is no input", name), "in the document")
+}
+
+priv fn read_input(i: rivlet.json.Value, m: rivlet.StateMachine) -> rivlet.Input fails { Invalid } {
+    let name = text(i, "name", .None)?
+    if name.is_empty() || m.inputs.view_of().any({ o => o.name == name }) { fail bad("the input", "needs a name of its own") }
+    match choice(i, "type", KINDS, true)? {
+        0 => rivlet.Input { name, kind: .Bool, initial: if flag(i, "default", false)? { 1.0 } else { 0.0 } },
+        1 => rivlet.Input { name, kind: .Trigger, initial: 0.0 },
+        _ => rivlet.Input { name, kind: .Number, initial: number_or(i, "default", 0.0)? },
+    }
+}
+
+priv fn read_state(s: rivlet.json.Value, doc: rivlet.Document, m: rivlet.StateMachine) -> rivlet.State fails { Invalid } {
+    let id = text(s, "id", .None)?
+    if id.is_empty() || id == "*" || m.states.view_of().any({ o => o.id == id }) { fail bad("the state", "needs an id of its own") }
+    let timeline: Option<u64> = .None
+    if s.get("timelineId").is_some() { timeline = .Some(timeline_index(doc.timelines, s)?) }
+    rivlet.State { name: text(s, "name", .Some(id.clone()))?, timeline, speed: positive(s, "speed", .Some(1.0))?, id }
+}
+
+priv fn read_transition(t: rivlet.json.Value, m: rivlet.StateMachine) -> rivlet.Transition fails { Invalid } {
+    let from = text(t, "from", .None)?
+    let conditions: Vec<rivlet.Condition> = []
+    if list(t, "conditions", false)? is .Some(l) {
+        let i: u64 = 0
+        while l.next(mut i) is .Some(c) { conditions.push(read_condition(c, m)?) }
+    }
+    rivlet.Transition {
+        from: if from == "*" { .None } else { .Some(state_index(m, from)?) },
+        to: state_index(m, text(t, "to", .None)?)?,
+        conditions,
+        blend_ms: not_negative(t, "blendMs", .Some(0.0))?,
+        exit_time: if t.get("exitTime").is_some() { .Some(not_negative(t, "exitTime", .None)?) } else { .None },
+    }
+}
+
+priv fn read_condition(c: rivlet.json.Value, m: rivlet.StateMachine) -> rivlet.Condition fails { Invalid } {
+    let input = input_index(m, c)?
+    let index = choice(c, "op", OPS, true)?
+    let list: [rivlet.Op; 7] = [.Eq, .Neq, .Gt, .Lt, .Gte, .Lte, .Triggered]
+    let op = list[index]
+    let (fits, value): (bool, f64) = match m.inputs[input].kind {
+        .Trigger => (op is .Triggered, 0.0),
+        .Bool => (op is .Eq | .Neq, if flag(c, "value", true)? { 1.0 } else { 0.0 }),
+        .Number => (!(op is .Triggered), number(c, "value", if op is .Triggered { .Some(0.0) } else { .None })?),
+    }
+    if !fits { fail bad(named(OPS[index], m.inputs[input].name), "do not go together") }
+    rivlet.Condition { input, op, value }
+}
+
+priv fn read_listener(l: rivlet.json.Value, m: rivlet.StateMachine, doc: rivlet.Document, hashes: [u32]) -> rivlet.Listener fails { Invalid } {
+    let target: Option<u64> = .None
+    if l.get("targetNodeId").is_some() { target = .Some(node_index(doc.nodes, hashes, text(l, "targetNodeId", .None)?)?) }
+    rivlet.Listener {
+        target,
+        event: match choice(l, "event", EVENTS, true)? { 0 => .Enter, 1 => .Leave, 2 => .Down, _ => .Up },
+        action: read_action(object(l, "action")?, m)?,
+    }
+}
+
+priv fn read_action(a: rivlet.json.Value, m: rivlet.StateMachine) -> rivlet.Action fails { Invalid } {
+    let which = ACTIONS.find_index({ k => a.get(k).is_some() }) ?? fail bad("action", "must be setBool, setNumber or fireTrigger")
+    let body = object(a, ACTIONS[which])?
+    let input = input_index(m, body)?
+    let kind = m.inputs[input].kind
+    if which != kind_index(kind) { fail bad(named(ACTIONS[which], m.inputs[input].name), "do not go together") }
+    match kind {
+        .Bool => .SetBool { input, value: flag(body, "value", true)? },
+        .Number => .SetNumber { input, value: number(body, "value", .None)? },
+        .Trigger => .FireTrigger(input),
+    }
+}
+
+/// Position in `KINDS`, and in `ACTIONS`.
+priv fn kind_index(k: rivlet.InputKind) -> u64 { match k { .Bool => 0, .Trigger => 1, .Number => 2 } }
+
+// Writing. What equals its default is left out.
+
+pub fn write(doc: rivlet.Document) -> str {
+    let w = rivlet.json.Writer.new()
+    w.open('{')
+    w.field_number("version", 1.0)
+    w.field_text("name", doc.name)
+    w.key("artboard")
+    w.open('{')
+    w.field_number("width", doc.width)
+    w.field_number("height", doc.height)
+    if doc.background is .Some(c) { w.field_text("background", rivlet.color.to_hex(c)) }
+    w.close('}')
+    if !doc.components.is_empty() {
+        w.key("components")
+        w.open('[')
+        for c in doc.components {
+            w.open('{')
+            write_names(mut w, c.id, c.name)
+            write_numbers(mut w, [("width", c.width), ("height", c.height)])
+            write_drawing(mut w, doc.components, c.nodes, c.timelines)
+            w.close('}')
+        }
+        w.close(']')
+    }
+    write_drawing(mut w, doc.components, doc.nodes, doc.timelines)
+    if doc.machine is .Some(m) {
+        w.key("stateMachine")
+        write_machine(mut w, m, doc)
+    }
+    w.close('}')
+    w.finish()
+}
+
+priv fn write_drawing(mut w: rivlet.json.Writer, components: [rivlet.Component], nodes: [rivlet.Node], timelines: [rivlet.Timeline]) {
+    w.key("nodes")
+    write_nodes(mut w, components, nodes, 0, nodes.len())
+    w.key("timelines")
+    w.open('[')
+    for t in timelines { write_timeline(mut w, t, nodes) }
+    w.close(']')
+}
+
+@inline(never)
+priv fn write_unless(mut w: rivlet.json.Writer, key: str, v: f64, default: f64) { if v != default { w.field_number(key, v) } }
+
+/// Several numbers by name.
+@inline(never)
+priv fn write_numbers(mut w: rivlet.json.Writer, fields: [(str, f64)]) { for (key, v) in fields { w.field_number(key, v) } }
+
+priv fn write_names(mut w: rivlet.json.Writer, id: str, name: str) {
+    w.field_text("id", id)
+    if name != id { w.field_text("name", name) }
+}
+
+priv fn write_nodes(mut w: rivlet.json.Writer, components: [rivlet.Component], nodes: [rivlet.Node], first: u64, end: u64) {
+    w.open('[')
+    let i = first
+    while i < end {
+        let n = nodes[i]
+        w.open('{')
+        write_names(mut w, n.id, n.name)
+        write_shape(mut w, n.shape)
+        if n.shape is .Instance { component, timeline, offset_ms, speed } {
+            w.field_text("componentId", components[component].id)
+            if timeline is .Some(t) { w.field_text("timelineId", components[component].timelines[t].id) }
+            write_unless(mut w, "timeOffsetMs", offset_ms, 0.0)
+            write_unless(mut w, "speed", speed, 1.0)
+        }
+        if !n.visible { w.field_flag("visible", false) }
+        if n.transform != (rivlet.Transform {}) { write_transform(mut w, n.transform) }
+        write_unless(mut w, "opacity", n.opacity, 1.0)
+        write_fill(mut w, n.fill)
+        write_rule(mut w, n.fill_rule)
+        if n.stroke is .Some(s) { write_stroke(mut w, s, n.stroke_gradient) }
+        if n.clip is .Some(c) { write_clip(mut w, c) }
+        if n.shape is .Group {
+            w.key("children")
+            write_nodes(mut w, components, nodes, i + 1, n.end)
+        }
+        w.close('}')
+        i = n.end
+    }
+    w.close(']')
+}
+
+priv fn write_rule(mut w: rivlet.json.Writer, rule: rivlet.FillRule) { if rule is .EvenOdd { w.field_text("fillRule", FILL_RULES[1]) } }
+
+priv fn write_clip(mut w: rivlet.json.Writer, c: rivlet.Clip) {
+    if c.shape is .Path(d) && c.rule is .NonZero {
+        w.field_text("clipPath", d)
+        return
+    }
+    w.key("clipPath")
+    w.open('{')
+    write_shape(mut w, c.shape)
+    write_rule(mut w, c.rule)
+    w.close('}')
+}
+
+priv fn write_transform(mut w: rivlet.json.Writer, t: rivlet.Transform) {
+    w.key("transform")
+    w.open('{')
+    write_unless(mut w, "x", t.x, 0.0)
+    write_unless(mut w, "y", t.y, 0.0)
+    write_unless(mut w, "rotation", t.rotation, 0.0)
+    write_unless(mut w, "skewX", t.skew_x, 0.0)
+    write_unless(mut w, "scaleX", t.scale_x, 1.0)
+    write_unless(mut w, "scaleY", t.scale_y, 1.0)
+    write_unless(mut w, "pivotX", t.pivot_x, 0.0)
+    write_unless(mut w, "pivotY", t.pivot_y, 0.0)
+    w.close('}')
+}
+
+priv fn write_shape(mut w: rivlet.json.Writer, shape: rivlet.Shape) {
+    let index: u64 = match shape { .Group => 0, .Path(_) => 1, .Rect { .. } => 2, .Circle { .. } => 3, .Ellipse { .. } => 4, .Instance { .. } => 5 }
+    w.field_text("type", SHAPES[index])
+    match shape {
+        .Group | .Instance { .. } => (),
+        .Path(d) => w.field_text("d", d),
+        .Rect { x, y, w: width, h, rx, ry } => {
+            write_numbers(mut w, [("x", x), ("y", y), ("w", width), ("h", h)])
+            if rx != 0.0 || ry != 0.0 { write_numbers(mut w, [("rx", rx), ("ry", ry)]) }
+        }
+        .Circle { cx, cy, r } => write_numbers(mut w, [("cx", cx), ("cy", cy), ("r", r)]),
+        .Ellipse { cx, cy, rx, ry } => write_numbers(mut w, [("cx", cx), ("cy", cy), ("rx", rx), ("ry", ry)]),
+    }
+}
+
+priv fn write_fill(mut w: rivlet.json.Writer, fill: rivlet.Fill) {
+    match fill {
+        .None => (),
+        .Solid(c) => w.field_text("fill", rivlet.color.to_hex(c)),
+        .Gradient(g) => {
+            w.key("fill")
+            write_gradient(mut w, g)
+        }
+    }
+}
+
+priv fn write_gradient(mut w: rivlet.json.Writer, g: rivlet.Gradient) {
+    w.open('{')
+    match g.line {
+        .Linear { from, to } => {
+            w.field_text("type", GRADIENTS[0])
+            write_numbers(mut w, [("x1", from.x), ("y1", from.y), ("x2", to.x), ("y2", to.y)])
+        }
+        .Radial { center, radius, focus } => {
+            w.field_text("type", GRADIENTS[1])
+            write_numbers(mut w, [("cx", center.x), ("cy", center.y), ("r", radius)])
+            if focus != center { write_numbers(mut w, [("fx", focus.x), ("fy", focus.y)]) }
+        }
+    }
+    w.key("stops")
+    w.open('[')
+    for s in g.stops {
+        w.open('{')
+        w.field_number("offset", s.offset)
+        w.field_text("color", rivlet.color.to_hex(s.color))
+        w.close('}')
+    }
+    w.close(']')
+    w.close('}')
+}
+
+priv fn write_stroke(mut w: rivlet.json.Writer, s: rivlet.Stroke, gradient: Option<rivlet.Gradient>) {
+    w.key("stroke")
+    w.open('{')
+    if gradient is .Some(g) {
+        w.key("gradient")
+        write_gradient(mut w, g)
+    } else {
+        w.field_text("color", rivlet.color.to_hex(s.color))
+    }
+    w.field_number("width", s.width)
+    if !(s.cap is .Butt) { w.field_text("cap", if s.cap is .Round { CAPS[1] } else { CAPS[2] }) }
+    if !(s.join is .Miter) { w.field_text("join", if s.join is .Round { JOINS[1] } else { JOINS[2] }) }
+    write_unless(mut w, "trimStart", s.trim_start, 0.0)
+    write_unless(mut w, "trimEnd", s.trim_end, 1.0)
+    write_unless(mut w, "trimOffset", s.trim_offset, 0.0)
+    w.close('}')
+}
+
+priv fn write_timeline(mut w: rivlet.json.Writer, t: rivlet.Timeline, nodes: [rivlet.Node]) {
+    w.open('{')
+    write_names(mut w, t.id, t.name)
+    w.field_number("durationMs", t.duration_ms)
+    w.field_text("loop", match t.mode { .Once => LOOPS[0], .Loop => LOOPS[1], .PingPong => LOOPS[2] })
+    w.key("tracks")
+    w.open('[')
+    for k in t.tracks {
+        w.open('{')
+        w.field_text("nodeId", nodes[k.node].id)
+        let index = PROPERTY_LIST.find_index({ p => p == k.property }) ?? 0
+        w.field_text("property", PROPERTIES[index])
+        w.key("keyframes")
+        w.open('[')
+        for f in k.keys { write_keyframe(mut w, f, k.paths) }
+        w.close(']')
+        w.close('}')
+    }
+    w.close(']')
+    w.close('}')
+}
+
+priv fn write_keyframe(mut w: rivlet.json.Writer, f: rivlet.Keyframe, paths: [rivlet.PathKey]) {
+    w.open('{')
+    w.field_number("t", f.t)
+    match f.value {
+        .Number(v) => w.field_number("value", v),
+        .Color(c) => w.field_text("value", rivlet.color.to_hex(c)),
+        .Path(i) => w.field_text("value", paths[i].d),
+    }
+    match f.ease {
+        .Linear => (),
+        .Hold => w.field_text("ease", "hold"),
+        .CubicBezier { x1, y1, x2, y2 } => {
+            w.key("ease")
+            w.open('{')
+            w.key("cubicBezier")
+            w.open('[')
+            for v in [x1, y1, x2, y2] { w.number(v) }
+            w.close(']')
+            w.close('}')
+        }
+        .Spring { stiffness, damping } => {
+            w.key("ease")
+            w.open('{')
+            w.key("spring")
+            w.open('{')
+            write_numbers(mut w, [("stiffness", stiffness), ("damping", damping)])
+            w.close('}')
+            w.close('}')
+        }
+    }
+    w.close('}')
+}
+
+priv fn write_machine(mut w: rivlet.json.Writer, m: rivlet.StateMachine, doc: rivlet.Document) {
+    w.open('{')
+    w.key("inputs")
+    w.open('[')
+    for i in m.inputs {
+        w.open('{')
+        w.field_text("name", i.name)
+        w.field_text("type", KINDS[kind_index(i.kind)])
+        if !(i.kind is .Trigger) { write_typed(mut w, "default", i, i.initial) }
+        w.close('}')
+    }
+    w.close(']')
+    w.field_text("initialState", m.states[m.initial].id)
+    w.key("states")
+    w.open('[')
+    for s in m.states {
+        w.open('{')
+        write_names(mut w, s.id, s.name)
+        if s.timeline is .Some(t) { w.field_text("timelineId", doc.timelines[t].id) }
+        write_unless(mut w, "speed", s.speed, 1.0)
+        w.close('}')
+    }
+    w.close(']')
+    w.key("transitions")
+    w.open('[')
+    for t in m.transitions { write_transition(mut w, t, m) }
+    w.close(']')
+    w.key("listeners")
+    w.open('[')
+    for l in m.listeners { write_listener(mut w, l, m, doc) }
+    w.close(']')
+    w.close('}')
+}
+
+/// A bool input's value is written as `true` or `false`.
+pub fn write_typed(mut w: rivlet.json.Writer, key: str, input: rivlet.Input, v: f64) {
+    if input.kind is .Number { w.field_number(key, v) } else { w.field_flag(key, v != 0.0) }
+}
+
+priv fn write_transition(mut w: rivlet.json.Writer, t: rivlet.Transition, m: rivlet.StateMachine) {
+    w.open('{')
+    w.key("from")
+    if t.from is .Some(s) { w.text(m.states[s].id) } else { w.text("*") }
+    w.field_text("to", m.states[t.to].id)
+    w.key("conditions")
+    w.open('[')
+    for c in t.conditions {
+        w.open('{')
+        w.field_text("input", m.inputs[c.input].name)
+        let op: u64 = match c.op { .Eq => 0, .Neq => 1, .Gt => 2, .Lt => 3, .Gte => 4, .Lte => 5, .Triggered => 6 }
+        w.field_text("op", OPS[op])
+        if op != 6 { write_typed(mut w, "value", m.inputs[c.input], c.value) }
+        w.close('}')
+    }
+    w.close(']')
+    w.field_number("blendMs", t.blend_ms)
+    if t.exit_time is .Some(e) { w.field_number("exitTime", e) }
+    w.close('}')
+}
+
+priv fn write_listener(mut w: rivlet.json.Writer, l: rivlet.Listener, m: rivlet.StateMachine, doc: rivlet.Document) {
+    w.open('{')
+    if l.target is .Some(n) { w.field_text("targetNodeId", doc.nodes[n].id) }
+    w.field_text("event", match l.event { .Enter => EVENTS[0], .Leave => EVENTS[1], .Down => EVENTS[2], .Up => EVENTS[3] })
+    w.key("action")
+    w.open('{')
+    let (which, input): (u64, u64) = match l.action {
+        .SetBool { input, .. } => (0, input),
+        .FireTrigger(input) => (1, input),
+        .SetNumber { input, .. } => (2, input),
+    }
+    w.key(ACTIONS[which])
+    w.open('{')
+    w.field_text("input", m.inputs[input].name)
+    match l.action {
+        .SetBool { value, .. } => w.field_flag("value", value),
+        .SetNumber { value, .. } => w.field_number("value", value),
+        .FireTrigger(_) => (),
+    }
+    w.close('}')
+    w.close('}')
+    w.close('}')
+}

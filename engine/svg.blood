@@ -1,0 +1,549 @@
+/// Imports SVG, as Figma and Illustrator write it, into a document that is ready to animate.
+///
+/// Layers keep their names and nesting: `<g id="Left wing">` becomes the group `Left-wing`, named
+/// `Left wing`. SVG inherits paint from parent to child and this format does not, so paint is
+/// written out on every shape. Styles in `<style>`, text, images, masks and filters have no
+/// counterpart here; each leaves a warning.
+namespace rivlet.svg
+
+pub struct Import { pub doc: rivlet.Document, pub warnings: Vec<str> }
+
+/// The file is not SVG, or is broken.
+@derive(Eq, Show)
+pub struct Invalid { pub what: str }
+
+/// What a shape inherits from the elements around it.
+@derive(Copy)
+priv struct Style {
+    /// Indexes into the source's gradients, when the paint is `url(#..)`.
+    fill_gradient: Option<u64> = .None
+    stroke_gradient: Option<u64> = .None
+    fill: rivlet.Rgba = rivlet.color.BLACK
+    fill_opacity: f64 = 1.0
+    fill_rule: rivlet.FillRule = .NonZero
+    stroke: rivlet.Rgba = rivlet.color.TRANSPARENT
+    stroke_opacity: f64 = 1.0
+    width: f64 = 1.0
+    cap: rivlet.Cap = .Butt
+    join: rivlet.Join = .Miter
+}
+
+/// A `<linearGradient>` or `<radialGradient>` as written; what it means depends on the shape that uses it.
+priv struct Gradient {
+    id: str
+    radial: bool
+    /// x1, y1, x2, y2, or cx, cy, fx, fy, r.
+    numbers: [f64; 5]
+    /// The numbers are fractions of the shape's box.
+    of_box: bool
+    matrix: rivlet.Matrix
+    stops: Vec<rivlet.GradientStop>
+    href: str
+}
+
+priv struct Importer {
+    doc: rivlet.Document
+    gradients: Vec<Gradient>
+    warnings: Vec<str>
+}
+
+/// Like `parse`, but also takes what ends up on a clipboard: an `<svg>` with HTML or text around it,
+/// shapes without an `<svg>`, and drawings that do not say how large they are.
+pub fn parse_pasted(source: [u8]) -> Import fails { Invalid } {
+    // Kept for last: this message is about the text as it was given.
+    let why = match try parse(source) {
+        .Ok(whole) => return whole,
+        .Err(e) => e,
+    }
+    let from = find_word(source, "<svg", false) ?? source.len()
+    let to = find_word(source, "</svg>", true) ?? 0
+    let wrapped = std.bytes.Bytes.new()
+    if from < to {
+        if (try parse(source[from..to + 6])) is .Ok(cut) { return cut }
+        wrapped.push_bytes(source[from..to + 6])
+    } else {
+        wrapped.push_bytes(source)
+    }
+    wrapped = in_svg(wrapped.view_of())
+    let Import { doc, warnings } = parse(wrapped) ?? fail why
+    if from < to && !doc.nodes.is_empty() {
+        // The `<svg>` became a group inside ours. Its paint is on the shapes already.
+        doc.nodes = [rivlet.Node { end: n.end - 1, ..n.clone() } for n in doc.nodes[1..]]
+    }
+    let scene = rivlet.scene.Scene.of(doc) ?? fail why
+    let reach: Option<rivlet.path.Bounds> = .None
+    let i: u64 = 0
+    while i < doc.nodes.len() {
+        if rivlet.scene.box_of(doc, scene, i, scene.pose[i].matrix(doc.nodes[i].transform)) is .Some(b) {
+            reach = .Some(if reach is .Some(r) { r.joined(b) } else { b })
+        }
+        i = doc.nodes[i].end
+    }
+    let .Some(r) = reach else { fail why }
+    doc.width = std.f64.max(std.f64.ceil(r.x1), 1.0)
+    doc.height = std.f64.max(std.f64.ceil(r.y1), 1.0)
+    Import { doc, warnings }
+}
+
+/// The size is a placeholder that `parse_pasted` replaces.
+priv fn in_svg(inner: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg viewBox=\"0 0 1 1\">")
+    // A prolog may only be at the very start of a file, but the reader does not mind.
+    out.push_bytes(inner)
+    out.push_str("</svg>")
+    out
+}
+
+/// Where `word` is the first or the last time.
+priv fn find_word(s: [u8], word: str, last: bool) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..s.len() {
+        if !rivlet.json.equal_at(s, i, word) { continue }
+        found = .Some(i)
+        if !last { return found }
+    }
+    found
+}
+
+pub fn parse(source: [u8]) -> Import fails { Invalid } {
+    let xml = rivlet.xml.parse(source) ?? fail Invalid { what: "the SVG is not well-formed XML" }
+    if xml.elements.is_empty() || xml.elements[0].tag != "svg" { fail Invalid { what: "the file has no <svg> root" } }
+    let (x, y, width, height) = view_box(xml.elements[0]) ?? fail Invalid { what: "the <svg> needs a viewBox, or a width and a height" }
+    let imp = Importer {
+        doc: rivlet.Document { name: "", width, height, nodes: [] },
+        gradients: [],
+        warnings: [],
+    }
+    for e in xml.elements {
+        if e.tag == "linearGradient" || e.tag == "radialGradient" { imp.gradients.push(read_gradient(xml, e)) }
+        if e.tag == "title" && e.depth == 1 { imp.doc.name = std.text.from_utf8_lossy(rivlet.trimmed(e.text)) }
+    }
+    link_stops(mut imp.gradients)
+    let style = imp.style(xml.elements[0], Style {})
+    if x != 0.0 || y != 0.0 {
+        // The artboard starts at (0, 0), so the whole drawing moves instead.
+        imp.push(xml.elements[0], "viewBox", .Group, style, .None)
+        imp.doc.nodes[0].transform = rivlet.Transform { x: -x, y: -y }
+        imp.children(xml, 0, style, 1)?
+        imp.doc.nodes[0].end = imp.doc.nodes.len()
+    } else {
+        imp.children(xml, 0, style, 0)?
+    }
+    let Importer { doc, warnings, .. } = imp
+    Import { doc, warnings }
+}
+
+priv fn view_box(root: rivlet.xml.Element) -> Option<(f64, f64, f64, f64)> {
+    if root.attr("viewBox") is .Some(v) {
+        let s: [u8] = v
+        let at: u64 = 0
+        let x = rivlet.path.read_number(s, mut at) ?? return .None
+        let y = rivlet.path.read_number(s, mut at) ?? return .None
+        let w = rivlet.path.read_number(s, mut at) ?? return .None
+        let h = rivlet.path.read_number(s, mut at) ?? return .None
+        return if w > 0.0 && h > 0.0 { .Some((x, y, w, h)) } else { .None }
+    }
+    let w = length(root, "width", 0.0)
+    let h = length(root, "height", 0.0)
+    if w > 0.0 && h > 0.0 { .Some((0.0, 0.0, w, h)) } else { .None }
+}
+
+/// The number an attribute starts with. Units are ignored: exports are in pixels.
+priv fn length(e: rivlet.xml.Element, name: str, fallback: f64) -> f64 {
+    let .Some(v) = e.attr(name) else { return fallback }
+    leading_number(v) ?? fallback
+}
+
+priv fn leading_number(v: str) -> Option<f64> {
+    let at: u64 = 0
+    rivlet.number.read(rivlet.trimmed(v), mut at)
+}
+
+/// `50%` or `0.5`.
+priv fn fraction(v: str) -> Option<f64> {
+    let s = rivlet.trimmed(v)
+    let at: u64 = 0
+    let x = rivlet.number.read(s, mut at) ?? return .None
+    .Some(if at < s.len() && s[at] == '%' { x / 100.0 } else { x })
+}
+
+/// Elements that only describe others, or have no picture.
+priv fn is_silent(tag: str) -> bool {
+    match tag {
+        "defs" | "title" | "desc" | "metadata" | "linearGradient" | "radialGradient" | "clipPath" => true,
+        _ => false,
+    }
+}
+
+priv fn Importer.children(mut imp: Importer, xml: rivlet.xml.Tree, parent: u64, inherited: Style, depth: u64) fails { Invalid } {
+    if depth > rivlet.MAX_DEPTH { fail Invalid { what: "groups are nested too deep" } }
+    let i = parent + 1
+    while i < xml.elements[parent].end {
+        let e = xml.elements[i]
+        i = e.end
+        if is_silent(e.tag) || (e.property("display") ?? "") == "none" { continue }
+        let style = imp.style(e, inherited)
+        let index = imp.doc.nodes.len()
+        if e.tag == "g" || e.tag == "svg" || e.tag == "a" {
+            let clip = imp.clip(xml, e, .Group)
+            imp.push(e, "group", .Group, style, clip)
+            imp.children(xml, e.index, style, depth + 1)?
+            imp.doc.nodes[index].end = imp.doc.nodes.len()
+        } else if imp.shape(e) is .Some(shape) {
+            if (try rivlet.path.from_shape(shape)) is .Err(_) {
+                imp.warnings.push("<${e.tag}> ${label(e)} was left out: its path data is broken")
+                continue
+            }
+            let clip = imp.clip(xml, e, shape)
+            imp.push(e, e.tag, shape, style, clip)
+        } else {
+            imp.warnings.push("<${e.tag}> ${label(e)} was left out: it has no counterpart")
+        }
+    }
+}
+
+priv fn label(e: rivlet.xml.Element) -> str { if e.attr("id") is .Some(id) { "\"$id\"" } else { "without an id" } }
+
+priv fn Importer.shape(mut imp: Importer, e: rivlet.xml.Element) -> Option<rivlet.Shape> {
+    match e.tag {
+        "path" => .Some(.Path(e.attr("d") ?? "")),
+        "rect" => {
+            let rx = e.attr("rx").is_some()
+            let ry = e.attr("ry").is_some()
+            .Some(.Rect {
+                x: length(e, "x", 0.0),
+                y: length(e, "y", 0.0),
+                w: size(e, "width"),
+                h: size(e, "height"),
+                rx: size(e, if rx { "rx" } else { "ry" }),
+                ry: size(e, if ry { "ry" } else { "rx" }),
+            })
+        }
+        "circle" => .Some(.Circle { cx: length(e, "cx", 0.0), cy: length(e, "cy", 0.0), r: size(e, "r") }),
+        "ellipse" => .Some(.Ellipse { cx: length(e, "cx", 0.0), cy: length(e, "cy", 0.0), rx: size(e, "rx"), ry: size(e, "ry") }),
+        "line" => {
+            let d = std.bytes.Bytes.new()
+            let parts: [(u8, str); 4] = [('M', "x1"), (' ', "y1"), ('L', "x2"), (' ', "y2")]
+            for (mark, name) in parts {
+                d.push_byte(mark)
+                rivlet.number.push(mut d, length(e, name, 0.0))
+            }
+            .Some(.Path(std.text.from_utf8_lossy(d)))
+        }
+        "polyline" => .Some(.Path(points_path(e, false))),
+        "polygon" => .Some(.Path(points_path(e, true))),
+        _ => .None,
+    }
+}
+
+priv fn size(e: rivlet.xml.Element, name: str) -> f64 { std.f64.max(length(e, name, 0.0), 0.0) }
+
+/// `points` has the grammar of an `M` command: the later pairs are lines.
+priv fn points_path(e: rivlet.xml.Element, closed: bool) -> str {
+    let points = e.attr("points") ?? ""
+    let pairs = rivlet.trimmed(points)
+    if pairs.is_empty() { return "" }
+    let d = std.bytes.Bytes.new()
+    d.push_byte('M')
+    d.push_bytes(pairs)
+    if closed { d.push_byte('Z') }
+    std.text.from_utf8_lossy(d)
+}
+
+priv fn Importer.push(mut imp: Importer, e: rivlet.xml.Element, kind: str, shape: rivlet.Shape, style: Style, move clip: Option<rivlet.Clip>) {
+    let name = e.attr("id") ?? ""
+    let clean = clean_id(name)
+    let id = imp.unique_id(if clean.is_empty() { with_count(kind, imp.doc.nodes.len() + 1) } else { clean })
+    let is_group = shape is .Group
+    let stroke_gradient: Option<rivlet.Gradient> = if is_group { .None } else { imp.gradient(style.stroke_gradient, style.stroke_opacity, shape, e) }
+    let stroked = !is_group && (style.stroke.a > 0 || stroke_gradient.is_some()) && style.width > 0.0
+    let fill = if is_group { rivlet.Fill.None } else { imp.fill(style, shape, e) }
+    let index = imp.doc.nodes.len()
+    let matrix = e.property("transform")
+    let opacity = e.property("opacity")
+    imp.doc.nodes.push(rivlet.Node {
+        name: if name.is_empty() { id.clone() } else { name },
+        visible: (e.property("visibility") ?? "") != "hidden",
+        transform: if matrix is .Some(t) { read_transform(t) } else { rivlet.Transform {} },
+        opacity: if opacity is .Some(o) { std.f64.clamp(fraction(o) ?? 1.0, 0.0, 1.0) } else { 1.0 },
+        shape: shape.clone(),
+        fill,
+        fill_rule: if is_group { .NonZero } else { style.fill_rule },
+        stroke: if stroked {
+            .Some(rivlet.Stroke {
+                color: rivlet.color.with_opacity(style.stroke, style.stroke_opacity),
+                width: style.width,
+                cap: style.cap,
+                join: style.join,
+            })
+        } else {
+            .None
+        },
+        stroke_gradient,
+        clip,
+        end: index + 1,
+        id,
+    })
+}
+
+/// A layer name as an id that is easy to type: `Wing & feather/2` becomes `Wing-feather-2`. Letters
+/// outside ASCII stay.
+priv fn clean_id(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let gap = false
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if (c | 32) >= 'a' && (c | 32) <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c >= 128 {
+            if gap && out.len() > 0 { out.push_byte('-') }
+            gap = false
+            out.push_byte(c)
+        } else {
+            gap = true
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Figma lets two layers share a name; ids here may not.
+priv fn Importer.unique_id(imp: Importer, wanted: str) -> str {
+    let id = wanted.clone()
+    let n: u64 = 2
+    while imp.doc.node_index(id).is_some() {
+        id = with_count(wanted, n)
+        n += 1
+    }
+    id
+}
+
+priv fn with_count(name: str, n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(name)
+    out.push_byte('-')
+    rivlet.number.push_count(mut out, n)
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn Importer.fill(mut imp: Importer, style: Style, shape: rivlet.Shape, e: rivlet.xml.Element) -> rivlet.Fill {
+    if style.fill_gradient.is_some() {
+        return if imp.gradient(style.fill_gradient, style.fill_opacity, shape, e) is .Some(g) { .Gradient(g) } else { .None }
+    }
+    let c = rivlet.color.with_opacity(style.fill, style.fill_opacity)
+    if c.a == 0 { .None } else { .Solid(c) }
+}
+
+/// The matrix from fractions of the shape's box. `.None` for groups and shapes without extent.
+priv fn box_matrix(shape: rivlet.Shape) -> Option<rivlet.Matrix> {
+    let segs: Vec<rivlet.path.Segment> = rivlet.path.from_shape(shape) ?? []
+    let b = rivlet.path.bounds(segs) ?? return .None
+    .Some(rivlet.Matrix { a: b.x1 - b.x0, d: b.y1 - b.y0, e: b.x0, f: b.y0 })
+}
+
+priv fn Importer.gradient(mut imp: Importer, which: Option<u64>, opacity: f64, shape: rivlet.Shape, e: rivlet.xml.Element) -> Option<rivlet.Gradient> {
+    let index = which ?? return .None
+    let m = imp.gradients[index].matrix
+    if imp.gradients[index].of_box { m = (box_matrix(shape) ?? return .None).times(m) }
+    let n = imp.gradients[index].numbers
+    let radial = imp.gradients[index].radial
+    let stops = [rivlet.GradientStop { offset: s.offset, color: rivlet.color.with_opacity(s.color, opacity) } for s in imp.gradients[index].stops]
+    if stops.is_empty() { return .None }
+    let first = tidy_point(m.apply(rivlet.Point { x: n[0], y: n[1] }))
+    let second = tidy_point(m.apply(rivlet.Point { x: n[2], y: n[3] }))
+    if !radial { return .Some(rivlet.Gradient { line: .Linear { from: first, to: second }, stops }) }
+    let (wide, high) = (rivlet.length(m.a, m.b), rivlet.length(m.c, m.d))
+    let radius = tidy(n[4] * std.f64.sqrt(std.f64.abs(m.a * m.d - m.b * m.c)))
+    // Without a circle there is only the last colour, as SVG says.
+    if !(radius > 0.0) { return .Some(rivlet.Gradient { line: .Linear { from: first, to: first }, stops }) }
+    let is_round = std.f64.abs(wide - high) < 0.02 * wide && std.f64.abs(m.a * m.c + m.b * m.d) < 0.02 * wide * high
+    if !is_round { imp.warnings.push("a radial gradient of <${e.tag}> ${label(e)} became round: it was an ellipse") }
+    .Some(rivlet.Gradient { line: .Radial { center: first, radius, focus: second }, stops })
+}
+
+/// What `clip-path` leaves of `e`, in the coordinates of its node.
+priv fn Importer.clip(mut imp: Importer, xml: rivlet.xml.Tree, e: rivlet.xml.Element, shape: rivlet.Shape) -> Option<rivlet.Clip> {
+    let id = reference(e.property("clip-path") ?? return .None) ?? return .None
+    let .Some(at) = xml.elements.view_of().find_index({ c => c.tag == "clipPath" && (c.attr("id") ?? "") == id }) else {
+        imp.warnings.push("the clip of <${e.tag}> ${label(e)} was left out: there is no <clipPath> \"$id\"")
+        return .None
+    }
+    let frame = read_matrix(xml.elements[at].attr("transform") ?? "").0
+    if (xml.elements[at].attr("clipPathUnits") ?? "") == "objectBoundingBox" {
+        let .Some(box) = box_matrix(shape) else {
+            imp.warnings.push("the clip of <${e.tag}> ${label(e)} was left out: it depends on the size of a group")
+            return .None
+        }
+        frame = box.times(frame)
+    }
+    let shapes: Vec<rivlet.Clip> = []
+    let segs: Vec<rivlet.path.Segment> = []
+    let moved = false
+    for i in at + 1..xml.elements[at].end {
+        let c = xml.elements[i]
+        let found = imp.shape(c) ?? continue
+        let m = frame.times(read_matrix(c.property("transform") ?? "").0)
+        if m != (rivlet.Matrix {}) { moved = true }
+        let drawn: Vec<rivlet.path.Segment> = rivlet.path.from_shape(found) ?? []
+        for s in drawn { segs.push(s.moved(m)) }
+        let rule = c.property("clip-rule") ?? xml.elements[at].property("clip-rule") ?? ""
+        shapes.push(rivlet.Clip { shape: found, rule: if rule == "evenodd" { .EvenOdd } else { .NonZero } })
+    }
+    if shapes.len() == 1 && !moved { return .Some(shapes[0].clone()) }
+    // Several shapes let through what any of them covers, which one path does as well.
+    .Some(rivlet.Clip { shape: .Path(rivlet.path.to_data(segs)), rule: if shapes.len() == 1 { shapes[0].rule } else { .NonZero } })
+}
+
+// Paint
+
+priv fn Importer.style(mut imp: Importer, e: rivlet.xml.Element, inherited: Style) -> Style {
+    let s = inherited
+    if e.property("fill") is .Some(v) && v != "inherit" {
+        s.fill_gradient = imp.gradient_index(v, "fill", e)
+        s.fill = if reference(v).is_some() { rivlet.color.TRANSPARENT } else { imp.paint(v, e) }
+    }
+    if e.property("stroke") is .Some(v) && v != "inherit" {
+        s.stroke_gradient = imp.gradient_index(v, "stroke", e)
+        s.stroke = if reference(v).is_some() { rivlet.color.TRANSPARENT } else { imp.paint(v, e) }
+    }
+    if e.property("fill-opacity") is .Some(v) { s.fill_opacity = std.f64.clamp(fraction(v) ?? 1.0, 0.0, 1.0) }
+    if e.property("stroke-opacity") is .Some(v) { s.stroke_opacity = std.f64.clamp(fraction(v) ?? 1.0, 0.0, 1.0) }
+    if e.property("stroke-width") is .Some(v) { s.width = std.f64.max(leading_number(v) ?? 1.0, 0.0) }
+    if e.property("fill-rule") is .Some(v) { s.fill_rule = if v == "evenodd" { .EvenOdd } else { .NonZero } }
+    if e.property("stroke-linecap") is .Some(v) { s.cap = match v { "round" => .Round, "square" => .Square, _ => .Butt } }
+    if e.property("stroke-linejoin") is .Some(v) { s.join = match v { "round" => .Round, "bevel" => .Bevel, _ => .Miter } }
+    s
+}
+
+/// The gradient that a paint refers to, if it refers to anything.
+priv fn Importer.gradient_index(mut imp: Importer, v: str, what: str, e: rivlet.xml.Element) -> Option<u64> {
+    let id = reference(v) ?? return .None
+    let found = imp.gradients.view_of().find_index { g => g.id == id }
+    if found.is_none() { imp.warnings.push("the $what of <${e.tag}> ${label(e)} was left out: there is no gradient \"$id\"") }
+    found
+}
+
+priv fn Importer.paint(mut imp: Importer, v: str, e: rivlet.xml.Element) -> rivlet.Rgba {
+    if rivlet.color.parse(v) is .Some(c) { return c }
+    imp.warnings.push("<${e.tag}> ${label(e)} became black: \"$v\" is not a colour we know")
+    rivlet.color.BLACK
+}
+
+/// `x` in `url(#x)`, with or without quotes.
+priv fn reference(v: str) -> Option<str> {
+    let s = rivlet.trimmed(v)
+    if !rivlet.json.equal_at(s, 0, "url(") { return .None }
+    let from = rivlet.xml.find_byte(s, 0, '#') + 1
+    let to = from
+    while to < s.len() && s[to] != ')' && s[to] != '"' && s[to] != '\'' { to += 1 }
+    .Some(if from > s.len() { "" } else { std.text.from_utf8_lossy(rivlet.trimmed(s[from..to])) })
+}
+
+priv fn read_gradient(xml: rivlet.xml.Tree, e: rivlet.xml.Element) -> Gradient {
+    let stops: Vec<rivlet.GradientStop> = []
+    for i in e.index + 1..e.end {
+        let s = xml.elements[i]
+        if s.tag != "stop" { continue }
+        let least = if stops.is_empty() { 0.0 } else { stops[stops.len() - 1].offset }
+        let color = rivlet.color.parse(s.property("stop-color") ?? "black") ?? rivlet.color.BLACK
+        stops.push(rivlet.GradientStop {
+            offset: std.f64.clamp(fraction(s.attr("offset") ?? "0") ?? 0.0, least, 1.0),
+            color: rivlet.color.with_opacity(color, std.f64.clamp(fraction(s.property("stop-opacity") ?? "1") ?? 1.0, 0.0, 1.0)),
+        })
+    }
+    let radial = e.tag == "radialGradient"
+    let numbers: [f64; 5] = if radial {
+        let (cx, cy) = (coordinate(e, "cx", 0.5), coordinate(e, "cy", 0.5))
+        [cx, cy, coordinate(e, "fx", cx), coordinate(e, "fy", cy), coordinate(e, "r", 0.5)]
+    } else {
+        [coordinate(e, "x1", 0.0), coordinate(e, "y1", 0.0), coordinate(e, "x2", 1.0), coordinate(e, "y2", 0.0), 0.0]
+    }
+    Gradient {
+        id: e.attr("id") ?? "",
+        radial,
+        numbers,
+        of_box: (e.attr("gradientUnits") ?? "") != "userSpaceOnUse",
+        matrix: read_matrix(e.attr("gradientTransform") ?? "").0,
+        stops,
+        href: without_hash(e.attr("href") ?? e.attr("xlink:href") ?? ""),
+    }
+}
+
+priv fn coordinate(e: rivlet.xml.Element, name: str, fallback: f64) -> f64 { fraction(e.attr(name) ?? "") ?? fallback }
+
+priv fn without_hash(s: str) -> str { if rivlet.json.equal_at(s, 0, "#") { s[1..].clone() } else { s.clone() } }
+
+/// Illustrator lets gradients share their stops through `href`.
+priv fn link_stops(mut all: Vec<Gradient>) {
+    for i in 0..all.len() {
+        if !all[i].stops.is_empty() || all[i].href.is_empty() { continue }
+        let .Some(from) = all.view_of().find_index({ g => g.id == all[i].href }) else { continue }
+        all[i].stops = all[from].stops.clone()
+    }
+}
+
+// Transforms
+
+/// The matrix of a transform list, and its angle and centre if it is one rotation about a point.
+priv fn read_matrix(list: str) -> (rivlet.Matrix, Option<(f64, rivlet.Point)>) {
+    let s: [u8] = list
+    let total = rivlet.Matrix {}
+    let turn: Option<(f64, rivlet.Point)> = .None
+    let count: u64 = 0
+    let at = rivlet.path.skip_separators(s, 0)
+    while at < s.len() {
+        let from = at
+        while at < s.len() && s[at] != '(' { at += 1 }
+        if at == s.len() { break }
+        let name = std.text.from_utf8_lossy(rivlet.trimmed(s[from..at]))
+        at += 1
+        let v: [f64; 6] = [0.0; 6]
+        let n: u64 = 0
+        while n < 6 {
+            v[n] = rivlet.path.read_number(s, mut at) ?? break
+            n += 1
+        }
+        while at < s.len() && s[at] != ')' { at += 1 }
+        at = rivlet.path.skip_separators(s, std.num.min(at + 1, s.len()))
+        count += 1
+        let m = match name {
+            "translate" => rivlet.Matrix.translate(v[0], v[1]),
+            "scale" => rivlet.Matrix.scale(v[0], if n > 1 { v[1] } else { v[0] }),
+            "rotate" => {
+                let centre = rivlet.Point { x: v[1], y: v[2] }
+                turn = .Some((v[0], centre))
+                rivlet.Matrix.translate(v[1], v[2]).times(rivlet.Matrix.rotate(v[0])).times(rivlet.Matrix.translate(-v[1], -v[2]))
+            }
+            "skewX" => rivlet.Matrix.skew_x(v[0]),
+            "skewY" => rivlet.Matrix.skew_y(v[0]),
+            "matrix" => rivlet.Matrix { a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] },
+            _ => rivlet.Matrix {},
+        }
+        total = total.times(m)
+    }
+    (total, if count == 1 { turn } else { .None })
+}
+
+priv fn read_transform(list: str) -> rivlet.Transform {
+    let (m, turn) = read_matrix(list)
+    // Keep the centre: it is what an animator wants to turn the layer about.
+    if turn is .Some((angle, centre)) { return rivlet.Transform { rotation: angle, pivot_x: centre.x, pivot_y: centre.y } }
+    let t = rivlet.Transform.from_matrix(m)
+    rivlet.Transform {
+        x: tidy(t.x),
+        y: tidy(t.y),
+        rotation: tidy(t.rotation),
+        skew_x: tidy(t.skew_x),
+        scale_x: tidy(t.scale_x),
+        scale_y: tidy(t.scale_y),
+        pivot_x: 0.0,
+        pivot_y: 0.0,
+    }
+}
+
+/// Rounds away noise such as 29.999999999999996. Six decimals are far below a pixel.
+priv fn tidy(v: f64) -> f64 {
+    let r = std.f64.floor(v * 1e6 + 0.5) / 1e6
+    // Turns -0 into 0.
+    if r == 0.0 { 0.0 } else { r }
+}
+
+priv fn tidy_point(p: rivlet.Point) -> rivlet.Point { rivlet.Point { x: tidy(p.x), y: tidy(p.y) } }

@@ -1,0 +1,62 @@
+namespace rivlet.morph
+
+const SQUARE: str = "M0 0H10V10H0Z"
+
+priv fn read(d: str) -> Vec<Loop> fails { rivlet.path.Malformed } { form(rivlet.path.parse(d)?) }
+
+/// The box of a form as whole numbers.
+priv fn box(f: [Loop]) -> [f64; 4] {
+    let .Some(b) = rivlet.path.bounds(segments(f)) else { return [-1.0; 4] }
+    [std.f64.floor(b.x0 + 0.5), std.f64.floor(b.y0 + 0.5), std.f64.floor(b.x1 + 0.5), std.f64.floor(b.y1 + 0.5)]
+}
+
+test "a form is cubics, with the way back written out" {
+    let square = read(SQUARE)?
+    assert square.len() == 1 && square[0].closed && square[0].cubics() == 4
+    assert square == read("M0 0L10 0L10 10L0 10L0 0Z")?
+    assert !read("M0 0H10V10")?[0].closed
+    // After a close, drawing goes on from where the loop started.
+    let two = read("M5 5H10V10Zh3")?
+    assert two.len() == 2 && two[1].points[0] == rivlet.Point { x: 5.0, y: 5.0 } && !two[1].closed
+    // A move without a line draws nothing.
+    assert read("M1 1M2 2")?.is_empty()
+}
+
+test "the same number of pieces moves point by point" {
+    let a = read(SQUARE)?
+    let b = read("M10 0H30V30H10Z")?
+    assert mix(a, b, 0.0) == a && mix(a, b, 1.0) == b
+    assert box(mix(a, b, 0.5)) == [5.0, 0.0, 20.0, 20.0]
+    // Springs go past the end.
+    assert box(mix(a, b, 1.5)) == [15.0, 0.0, 40.0, 40.0]
+}
+
+test "the shorter loop is cut up without changing its shape" {
+    let square = read(SQUARE)?
+    let star = read("M5 0L6 4L10 4L7 6L8 10L5 7L2 10L3 6L0 4L4 4Z")?
+    assert star[0].cubics() == 10
+    // Almost none of the way: still the square, but in ten pieces.
+    let near = mix(square, star, 1e-9)
+    assert near[0].cubics() == 10 && box(near) == [0.0, 0.0, 10.0, 10.0]
+    for (x, y) in [(0.1f64, 0.1f64), (9.9, 0.1), (9.9, 9.9), (0.1, 9.9), (5.0, 5.0)] {
+        assert rivlet.path.covers(segments(near), .NonZero, rivlet.Point { x, y })
+    }
+    // A cut curve is the same curve.
+    let arc = read("M0 0C0 10 10 10 10 0")?
+    let cut = mix(arc, read("M0 0H1H2H3H4")?, 1e-12)[0].points.clone()
+    assert cut.len() == 13
+    for i in 0..5u64 {
+        let on = rivlet.path.cubic_at(arc[0].points[0], arc[0].points[1], arc[0].points[2], arc[0].points[3], i.to_f64() / 4.0)
+        assert std.f64.abs(on.x - cut[3 * i].x) < 1e-9 && std.f64.abs(on.y - cut[3 * i].y) < 1e-9
+    }
+}
+
+test "forms that do not match hold until the end" {
+    let one = read(SQUARE)?
+    let two = read("M0 0H1V1ZM5 5H6V6Z")?
+    assert mix(one, two, 0.99) == one && mix(one, two, 1.0) == two
+    assert mix([], one, 0.5).is_empty() && mix([], one, 1.0) == one && mix([], [], 0.5).is_empty()
+    // A closed and an open loop mix as open ones.
+    let open = read("M0 0H20")?
+    assert !mix(one, open, 0.5)[0].closed
+}

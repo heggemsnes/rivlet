@@ -1,0 +1,106 @@
+/// Colours, matrices and easing.
+namespace rivlet
+
+priv fn close(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 1e-6 }
+
+priv fn same_matrix(a: Matrix, b: Matrix) -> bool {
+    close(a.a, b.a) && close(a.b, b.b) && close(a.c, b.c) && close(a.d, b.d) && close(a.e, b.e) && close(a.f, b.f)
+}
+
+test "colours are read in every notation and written as hex" {
+    for (text, want) in [
+        ("#f80", 0xff8800ffu32), ("#F808", 0xff880088), ("#12ab34", 0x12ab34ff), ("#12ab3480", 0x12ab3480), (" White ", 0xffffffff),
+        ("rgb(1, 2, 3)", 0x010203ff), ("rgba(255,0,0,.5)", 0xff000080), ("rgb(100% 0% 0% / 50%)", 0xff000080), ("none", 0),
+    ] {
+        assert color.parse(text) == .Some(color.unpack(want))
+    }
+    for text in ["", "#", "#12", "#12345", "#ggg", "rgb(1,2)", "rgb(1,2,3,4,5)", "rgb(a,b,c)", "rgb(1,2,3", "rgb()", "blurple"] {
+        assert color.parse(text).is_none()
+    }
+    assert color.to_hex(color.unpack(0x0a0b0cff)) == "#0a0b0c"
+    assert color.to_hex(color.unpack(0x0a0b0c0d)) == "#0a0b0c0d"
+}
+
+test "colours mix without passing through black" {
+    let red = color.unpack(0xff0000ff)
+    assert color.mix(red, color.unpack(0x0000ffff), 0.5) == color.unpack(0x800080ff)
+    // Fading in keeps the hue; only the alpha changes.
+    assert color.mix(color.TRANSPARENT, red, 0.5) == color.unpack(0xff000080)
+    assert color.mix(red, color.TRANSPARENT, 1.0) == color.TRANSPARENT
+    // A spring that overshoots stops at the colour.
+    assert color.mix(color.TRANSPARENT, red, 1.4) == red && color.mix(red, color.BLACK, -0.3) == red
+}
+
+test "a transform turns about its pivot" {
+    let m = Transform { x: 100.0, rotation: 90.0, scale_x: 2.0, scale_y: 2.0, pivot_x: 10.0, pivot_y: 10.0 }.to_matrix()
+    let pivot = m.apply(Point { x: 10.0, y: 10.0 })
+    assert close(pivot.x, 110.0) && close(pivot.y, 10.0)
+    // To the right becomes down, at twice the distance.
+    let right = m.apply(Point { x: 15.0, y: 10.0 })
+    assert close(right.x, 110.0) && close(right.y, 20.0)
+    let back = (m.inverse() ?? Matrix {}).apply(right)
+    assert close(back.x, 15.0) && close(back.y, 10.0)
+    assert Matrix.scale(0.0, 1.0).inverse().is_none()
+}
+
+test "any matrix can be taken apart and put together" {
+    for m in [
+        Matrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 5.0, f: -6.0 }, Matrix.scale(-1.0, 1.0), Matrix.rotate(200.0),
+        Matrix { a: 0.5, b: 1.5, c: -2.0, d: 0.25, e: 3.0, f: 4.0 }, Matrix { a: 1.0, b: 2.0, c: 3.0, d: -4.0 },
+        Matrix.skew_x(20.0).times(Matrix.rotate(-70.0)), Matrix.skew_y(-35.0), Matrix { a: 0.0, b: 0.0, c: -1.0, d: 2.0 },
+    ] {
+        assert same_matrix(Transform.from_matrix(m).to_matrix(), m)
+    }
+    assert Transform.from_matrix(Matrix.scale(-1.0, 1.0)) == Transform { scale_x: -1.0 }
+}
+
+test "easing starts at 0 and ends at 1" {
+    for e in [
+        Ease.Linear, Ease.CubicBezier { x1: 0.68, y1: -0.55, x2: 0.27, y2: 1.55 }, Ease.Spring { stiffness: 200.0, damping: 4.0 },
+        Ease.Spring { stiffness: 100.0, damping: 20.0 }, Ease.Spring { stiffness: 100.0, damping: 60.0 }, Ease.Spring { stiffness: 50.0, damping: 0.0 },
+    ] {
+        assert ease.progress(e, 0.0, 500.0) == 0.0 && ease.progress(e, 1.0, 500.0) == 1.0
+        assert ease.progress(e, 1e-6, 500.0) < 1e-3
+        assert std.f64.abs(ease.progress(e, 1.0 - 1e-6, 500.0) - 1.0) < 1e-3
+    }
+    assert ease.progress(.Hold, 0.999, 500.0) == 0.0
+}
+
+test "Bézier easing matches CSS" {
+    // Values from `cubic-bezier(.42, 0, .58, 1)` and `cubic-bezier(.25, .1, .25, 1)` in browsers.
+    let in_out = Ease.CubicBezier { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
+    assert close(ease.progress(in_out, 0.5, 1.0), 0.5)
+    assert std.f64.abs(ease.progress(in_out, 0.25, 1.0) - 0.12916) < 1e-4
+    assert std.f64.abs(ease.progress(.CubicBezier { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0 }, 0.5, 1.0) - 0.80240) < 1e-4
+}
+
+test "springs solve their own equation" {
+    // x'' = k (1 - x) - c x', checked with central differences in all three regimes.
+    for (k, c) in [(120.0f64, 8.0f64), (100.0, 20.0), (80.0, 40.0)] {
+        let h = 1e-4
+        for i in 1..12 {
+            let t = i.to_f64() * 0.05
+            let (a, x, b) = (ease.spring(k, c, t - h), ease.spring(k, c, t), ease.spring(k, c, t + h))
+            let speed = (b - a) / (2.0 * h)
+            assert std.f64.abs((a - 2.0 * x + b) / (h * h) - (k * (1.0 - x) - c * speed)) < 0.05
+        }
+    }
+    // A loose spring goes past its goal, a critical one does not.
+    assert ease.spring(120.0, 8.0, 0.3) > 1.0 && ease.spring(100.0, 20.0, 0.3) < 1.0
+}
+
+test "keyframes hold outside and ease inside" {
+    let keys = [
+        Keyframe { t: 100.0, value: .Number(10.0), ease: .Linear },
+        Keyframe { t: 200.0, value: .Number(20.0), ease: .Hold },
+        Keyframe { t: 300.0, value: .Number(50.0), ease: .Linear },
+    ]
+    for (t, want) in [(0.0f64, 10.0f64), (100.0, 10.0), (150.0, 15.0), (200.0, 20.0), (299.0, 20.0), (300.0, 50.0), (999.0, 50.0)] {
+        assert ease.sample(keys, t) == .Number(want)
+    }
+    let colors = [
+        Keyframe { t: 0.0, value: .Color(color.BLACK), ease: .Linear },
+        Keyframe { t: 10.0, value: .Color(color.unpack(0xffffffff)), ease: .Linear },
+    ]
+    assert ease.sample(colors, 5.0) == .Color(color.unpack(0x808080ff))
+}

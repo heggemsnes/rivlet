@@ -1,0 +1,78 @@
+/// Easing and keyframe interpolation.
+namespace rivlet.ease
+
+/// How far towards the next keyframe the value is when the fraction `p` of `duration_ms` has passed.
+/// 0 at the start and 1 at the end; springs and some Bézier curves go past 1 on the way.
+pub fn progress(ease: rivlet.Ease, p: f64, duration_ms: f64) -> f64 {
+    if p <= 0.0 { return 0.0 }
+    if p >= 1.0 { return 1.0 }
+    match ease {
+        .Linear => p,
+        .Hold => 0.0,
+        .CubicBezier { x1, y1, x2, y2 } => bezier(y1, y2, solve_x(x1, x2, p)),
+        .Spring { stiffness, damping } => {
+            let end = duration_ms / 1000.0
+            // A spring never quite rests. What is missing at the end is spread over the segment, so
+            // the next keyframe is met exactly and without a jump.
+            spring(stiffness, damping, p * end) + (1.0 - spring(stiffness, damping, end)) * p
+        }
+    }
+}
+
+/// One coordinate of a Bézier curve from 0 to 1.
+priv fn bezier(c1: f64, c2: f64, t: f64) -> f64 {
+    let u = 1.0 - t
+    3.0 * u * u * t * c1 + 3.0 * u * t * t * c2 + t * t * t
+}
+
+/// The parameter where the curve's x is `x`. Halving is enough: 30 rounds give 1e-9.
+priv fn solve_x(x1: f64, x2: f64, x: f64) -> f64 {
+    let lo: f64 = 0.0
+    let hi: f64 = 1.0
+    for _ in 0..30 {
+        let middle = (lo + hi) / 2.0
+        if bezier(x1, x2, middle) < x { lo = middle } else { hi = middle }
+    }
+    (lo + hi) / 2.0
+}
+
+/// Position after `t` seconds of a unit mass on a damped spring, released at 0 with its rest at 1.
+pub fn spring(stiffness: f64, damping: f64, t: f64) -> f64 {
+    let w = std.f64.sqrt(stiffness)
+    let ratio = damping / (2.0 * w)
+    if std.f64.abs(ratio - 1.0) < 1e-4 { return 1.0 - std.f64.exp(-w * t) * (1.0 + w * t) }
+    if ratio < 1.0 {
+        let wd = w * std.f64.sqrt(1.0 - ratio * ratio)
+        let (sin, cos) = std.f64.sin_cos(wd * t)
+        return 1.0 - std.f64.exp(-ratio * w * t) * (cos + ratio * w / wd * sin)
+    }
+    let root = std.f64.sqrt(ratio * ratio - 1.0)
+    let slow = -w * (ratio - root)
+    let fast = -w * (ratio + root)
+    1.0 - (fast * std.f64.exp(slow * t) - slow * std.f64.exp(fast * t)) / (fast - slow)
+}
+
+pub fn mix_values(a: rivlet.Value, b: rivlet.Value, t: f64) -> rivlet.Value {
+    match (a, b) {
+        (.Number(x), .Number(y)) => .Number(rivlet.lerp(x, y, t)),
+        (.Color(x), .Color(y)) => .Color(rivlet.color.mix(x, y, t)),
+        // One track holds one kind of value; the readers see to that.
+        _ => a,
+    }
+}
+
+/// The two keyframes around time `t`, and how far it is from the first to the second. Before the
+/// first and after the last keyframe both are the same one.
+pub fn around(keys: [rivlet.Keyframe], t: f64) -> (u64, u64, f64) requires !keys.is_empty() {
+    let next = keys.partition_point { k => k.t <= t }
+    if next == 0 { return (0, 0, 0.0) }
+    if next == keys.len() { return (next - 1, next - 1, 0.0) }
+    let from = keys[next - 1]
+    let span = keys[next].t - from.t
+    (next - 1, next, progress(from.ease, (t - from.t) / span, span))
+}
+
+pub fn sample(keys: [rivlet.Keyframe], t: f64) -> rivlet.Value requires !keys.is_empty() {
+    let (from, to, part) = around(keys, t)
+    mix_values(keys[from].value, keys[to].value, part)
+}

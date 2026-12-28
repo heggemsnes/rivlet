@@ -1,0 +1,128 @@
+namespace rivlet
+
+const BOARD: str = r##"{ "version": 1, "artboard": { "width": 200, "height": 100 },
+  "nodes": [
+    { "id": "g", "type": "group", "transform": { "x": 100, "y": 10, "scaleX": 2, "scaleY": 2 }, "opacity": 0.5, "children": [
+      { "id": "box", "type": "rect", "x": 0, "y": 0, "w": 10, "h": 20, "fill": "#ff0000", "opacity": 0.5, "transform": { "pivotX": 5, "pivotY": 10 } },
+      { "id": "line", "type": "path", "d": "M0 30H30", "stroke": { "color": "#00ff00", "width": 4 } } ] },
+    { "id": "hidden", "type": "group", "visible": false, "children": [ { "id": "in", "type": "circle", "cx": 5, "cy": 5, "r": 5, "fill": "#000" } ] },
+    { "id": "empty", "type": "group" } ],
+  "timelines": [
+    { "id": "still", "durationMs": 100, "tracks": [] },
+    { "id": "turn", "durationMs": 1000, "loop": "loop", "tracks": [
+      { "nodeId": "box", "property": "rotation", "keyframes": [ { "t": 0, "value": 0 }, { "t": 1000, "value": 180 } ] },
+      { "nodeId": "line", "property": "trimEnd", "keyframes": [ { "t": 0, "value": 0 }, { "t": 1000, "value": 1 } ] },
+      { "nodeId": "box", "property": "fillColor", "keyframes": [ { "t": 0, "value": "#ff0000" }, { "t": 1000, "value": "#0000ff" } ] } ] } ],
+  "stateMachine": { "inputs": [], "initialState": "a", "states": [ { "id": "a", "timelineId": "turn" } ], "transitions": [], "listeners": [] } }"##
+
+priv fn board() -> Player fails { format.Invalid, path.Malformed } { Player.new(format.parse(BOARD)?)? }
+
+/// The numbers after `"key":` in the entry of `id`.
+priv fn numbers(all: str, id: str, key: str) -> Vec<f64> fails { json.Malformed } {
+    let d = json.Document.parse(all)?
+    let list = d.root()
+    let out: Vec<f64> = []
+    let at: u64 = 0
+    while list.next(mut at) is .Some(entry) {
+        if (if entry.get("id") is .Some(v) { v.as_text() ?? "" } else { "" }) != id { continue }
+        let .Some(values) = entry.get(key) else { continue }
+        let inner: u64 = 0
+        while values.next(mut inner) is .Some(v) { out.push(v.as_number() ?? std.f64.NAN) }
+    }
+    out
+}
+
+priv fn near(a: [f64], b: [f64]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !close(a[i], b[i]) { return false }
+    }
+    true
+}
+
+test "scrubbing shows any timeline at any time and leaves the machine alone" {
+    let p = board()?
+    p.scrub(1, 500.0)
+    assert close(p.props(1).rotation, 90.0) && p.props(1).fill == color.unpack(0x800080ff)
+    // The end of a loop is its last frame, not its first.
+    p.scrub(1, 1000.0)
+    assert close(p.props(1).rotation, 180.0)
+    p.scrub(1, 9000.0)
+    assert close(p.props(1).rotation, 180.0)
+    for start in [-5.0f64, std.f64.NAN] {
+        p.scrub(1, start)
+        assert p.props(1).rotation == 0.0
+    }
+    // Nothing is left behind from the timeline before.
+    p.scrub(1, 500.0)
+    p.scrub(0, 50.0)
+    assert p.props(1).rotation == 0.0 && p.props(1).fill == color.unpack(0xff0000ff)
+    p.scrub(1, 500.0)
+    p.scrub(99, 500.0)
+    assert p.props(1).rotation == 0.0
+    p.scrub(1, 900.0)
+    assert p.step(100.0) && close(p.props(1).rotation, 18.0) && p.state_json().contains("\"clock\":100")
+}
+
+test "a scrubbed frame is the frame that playing gives" {
+    let playing = board()?
+    let scrubbed = board()?
+    for i in 1..9u64 {
+        playing.step(100.0)
+        scrubbed.scrub(1, i.to_f64() * 100.0)
+        assert playing.render() == scrubbed.render()
+    }
+}
+
+test "bounds follow the pose through the groups" {
+    let p = board()?
+    let all = p.bounds_json()
+    assert near(numbers(all, "g", "matrix")?, [2.0, 0.0, 0.0, 2.0, 100.0, 10.0])
+    assert near(numbers(all, "g", "local")?, [0.0, 0.0, 30.0, 30.0])
+    assert near(numbers(all, "g", "world")?, [100.0, 10.0, 160.0, 70.0])
+    assert near(numbers(all, "box", "world")?, [100.0, 10.0, 120.0, 50.0])
+    assert near(numbers(all, "box", "pivot")?, [110.0, 30.0])
+    assert all.contains("\"id\":\"box\",\"opacity\":0.25")
+    // A quarter turn about its centre: lying down around the same pivot.
+    p.scrub(1, 500.0)
+    all = p.bounds_json()
+    assert near(numbers(all, "box", "world")?, [90.0, 20.0, 130.0, 40.0])
+    assert near(numbers(all, "box", "local")?, [0.0, 0.0, 10.0, 20.0])
+    assert near(numbers(all, "box", "pivot")?, [110.0, 30.0])
+    assert near(numbers(all, "g", "local")?, [-5.0, 5.0, 30.0, 30.0])
+}
+
+test "bounds are tight around turned curves" {
+    let p = Player.new(format.parse(r##"{ "version": 1, "artboard": { "width": 9, "height": 9 }, "nodes": [
+        { "id": "c", "type": "circle", "cx": 0, "cy": 0, "r": 10, "fill": "red", "transform": { "rotation": 45 } } ] }"##)?)?
+    // The turned square box would reach 14.1.
+    let world = numbers(p.bounds_json(), "c", "world")?
+    assert world.len() == 4 && world[2] < 10.02 && world[2] > 9.98
+}
+
+test "hidden nodes have no bounds, and empty ones have no box" {
+    let all = board()?.bounds_json()
+    assert !all.contains("\"hidden\"") && !all.contains("\"in\"")
+    assert all.contains("\"id\":\"empty\"") && all.contains("\"local\":null,\"world\":null,\"pivot\":[0,0]")
+}
+
+test "picking takes the topmost shape that can be seen" {
+    let p = board()?
+    p.scrub(0, 0.0)
+    assert p.pick(Point { x: 110.0, y: 30.0 }) == .Some(1)
+    assert p.pick(Point { x: 150.0, y: 72.0 }) == .Some(2)
+    // Under the hidden circle there is nothing.
+    assert p.pick(Point { x: 5.0, y: 5.0 }).is_none()
+    // A line that is trimmed away is not there either.
+    p.scrub(1, 0.0)
+    assert p.pick(Point { x: 150.0, y: 72.0 }).is_none()
+}
+
+test "the props of one node, by track name" {
+    let p = board()?
+    p.scrub(1, 500.0)
+    let props = p.props_json(1)
+    assert props.contains("\"rotation\":90") && props.contains("\"fillColor\":\"#800080\"") && props.contains("\"scaleX\":1")
+    assert p.props_json(2).contains("\"trimEnd\":0.5") && p.props_json(2).contains("\"strokeColor\":\"#00ff00\"")
+    assert p.props_json(99) == "{}"
+}

@@ -1,0 +1,33 @@
+/// Frames as pixels, for `rivlet-render.wasm`. `scripts/build.sh` leaves this file out of the other
+/// two modules, so nothing in `exports.blood` or `editor.blood` may use it.
+namespace rivlet_wasm
+
+/// Draws the last pose into `pixels`, which has room for `width` × `height` pixels of 4 bytes: red,
+/// green, blue and alpha, not premultiplied. The artboard fills the picture. Under it lie squares of
+/// `cell` pixels in the colours `even` and `odd`, which are 0xRRGGBBAA. Answers whether it was drawn.
+@export("rivlet_raster")
+pub fn rivlet_raster(handle: u64, mut pixels: [u8], width: u32, height: u32, even: u32, odd: u32, cell: u32) -> bool {
+    let (w, h) = (width.to_u64(), height.to_u64())
+    if w == 0 || h == 0 || cell == 0 || pixels.len() != w * h * 4 { return false }
+    let .Some(it) = std.hot.try_box_take<Instance>(handle) else { return false }
+    let drawn = match move it.player {
+        .Some(p) => {
+            let picture = rivlet_render.raster.Picture.new()
+            let is_read = (try picture.read(p.render(), w, h)).is_ok()
+            it.player = .Some(p)
+            if is_read {
+                picture.paint(rivlet_render.raster.Ground { even: tint(even), odd: tint(odd), cell: cell.to_u64() }, mut pixels)
+                rivlet_render.raster.unmultiply(mut pixels)
+            }
+            is_read
+        }
+        .None => {
+            it.player = .None
+            false
+        }
+    }
+    let _ = std.hot.try_box_put<Instance>(handle, move it)
+    drawn
+}
+
+priv fn tint(rgba: u32) -> u32 { rivlet_render.raster.premultiplied(rivlet.color.unpack(rgba)) }

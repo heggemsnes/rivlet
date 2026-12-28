@@ -1,0 +1,170 @@
+namespace rivlet.format
+
+/// Uses every feature of the format once.
+const FULL: str = r##"{
+  "version": 1, "name": "Alt på én gang", "artboard": { "width": 200, "height": 100.5, "background": "#fff8" },
+  "components": [
+    { "id": "dot", "name": "Prikk", "width": 20, "height": 10, "nodes": [ { "id": "spot", "type": "ellipse", "rx": 5, "ry": 5, "fill": "red" } ], "timelines": [
+      { "id": "pulse", "durationMs": 400, "loop": "loop", "tracks": [ { "nodeId": "spot", "property": "scaleX", "keyframes": [ { "t": 0, "value": 1 }, { "t": 400, "value": 2 } ] } ] },
+      { "id": "still", "durationMs": 1, "tracks": [] } ] },
+    { "id": "pair", "width": 40, "height": 10, "nodes": [ { "id": "left", "type": "instance", "componentId": "dot" },
+      { "id": "right", "type": "instance", "componentId": "dot", "timelineId": "still", "timeOffsetMs": -120, "speed": 0.5, "transform": { "x": 20 } } ] }
+  ],
+  "nodes": [
+    { "id": "wing", "name": "Venstre vinge", "type": "group", "opacity": 0.5,
+      "transform": { "x": 1, "y": -2.25, "rotation": 30, "skewX": 5, "scaleX": -1, "scaleY": 2, "pivotX": 3, "pivotY": 4 },
+      "children": [
+        { "id": "p", "type": "path", "d": "M0 0L10 0L10 10Z", "fill": "rgba(255, 0, 0, 0.5)", "fillRule": "evenodd",
+          "stroke": { "color": "#000", "width": 3, "cap": "round", "join": "bevel", "trimStart": 0.1, "trimEnd": 0.9, "trimOffset": 0.25 } },
+        { "id": "inner", "type": "group", "children": [
+          { "id": "c", "type": "circle", "cx": 5, "cy": 6, "r": 7, "fill": "none", "visible": false }
+        ] }
+      ] },
+    { "id": "r", "type": "rect", "x": 1, "y": 2, "w": 30, "h": 40, "rx": 5,
+      "fill": { "type": "linearGradient", "x1": 0, "y1": 0, "x2": 30, "y2": 40,
+        "stops": [ { "offset": 0, "color": "#123456" }, { "offset": 1, "color": "#abcdef80" } ] } },
+    { "id": "radial", "type": "circle", "r": 9, "clipPath": { "type": "rect", "w": 9, "h": 8, "rx": 2, "fillRule": "evenodd" },
+      "fill": { "type": "radialGradient", "cx": 1, "cy": 2, "r": 9, "fx": 3, "stops": [ { "offset": 0.5, "color": "#fff" } ] },
+      "stroke": { "width": 2, "gradient": { "type": "radialGradient", "cx": 1, "cy": 2, "r": 9, "stops": [ { "offset": 0, "color": "#000" } ] } } },
+    { "id": "both", "type": "instance", "componentId": "pair", "opacity": 0.5, "clipPath": "M0 0H40V10Z" },
+    { "id": "e", "type": "ellipse", "cx": 1, "cy": 2, "rx": 3, "ry": 4, "fill": "white",
+      "stroke": { "color": "black", "cap": "square", "join": "round" } }
+  ],
+  "timelines": [
+    { "id": "idle", "name": "Hvile", "durationMs": 1200, "loop": "pingpong", "tracks": [
+      { "nodeId": "wing", "property": "rotation", "keyframes": [
+        { "t": 0, "value": 0, "ease": { "cubicBezier": [0.4, 0, 0.2, 1.5] } },
+        { "t": 600, "value": 10.5, "ease": { "spring": { "stiffness": 120, "damping": 14 } } },
+        { "t": 1200, "value": 0, "ease": "hold" } ] },
+      { "nodeId": "p", "property": "fillColor", "keyframes": [ { "t": 0, "value": "#ff000080" }, { "t": 9.5, "value": "#00f" } ] },
+      { "nodeId": "p", "property": "d", "keyframes": [ { "t": 0, "value": "M0 0L10 0L10 10Z", "ease": "hold" }, { "t": 500, "value": "M0 0h20v20z" } ] } ] },
+    { "id": "go", "durationMs": 300, "loop": "loop", "tracks": [] }
+  ],
+  "stateMachine": {
+    "inputs": [ { "name": "isHovered", "type": "bool", "default": true }, { "name": "tap", "type": "trigger" },
+      { "name": "level", "type": "number", "default": 2.5 } ],
+    "initialState": "rest",
+    "states": [ { "id": "rest", "timelineId": "idle" }, { "id": "run", "name": "Løp", "timelineId": "go", "speed": 1.5 }, { "id": "bare" } ],
+    "transitions": [
+      { "from": "rest", "to": "run", "conditions": [ { "input": "isHovered", "op": "neq", "value": true }, { "input": "level", "op": "gte", "value": 3 } ], "blendMs": 200 },
+      { "from": "run", "to": "rest", "exitTime": 0.75, "blendMs": 0 },
+      { "from": "*", "to": "bare", "conditions": [ { "input": "tap", "op": "triggered" } ] } ],
+    "listeners": [
+      { "event": "pointerEnter", "action": { "setBool": { "input": "isHovered", "value": false } } },
+      { "targetNodeId": "wing", "event": "pointerDown", "action": { "fireTrigger": { "input": "tap" } } },
+      { "targetNodeId": null, "event": "pointerUp", "action": { "setNumber": { "input": "level", "value": 4 } } } ]
+  }
+}"##
+
+test "a document survives being written and read again" {
+    let first = parse(FULL)?
+    let text = write(first)
+    let second = parse(text)?
+    assert first == second
+    assert write(second) == text
+}
+
+test "reading resolves ids, defaults and nesting" {
+    let d = parse(FULL)?
+    assert d.name == "Alt på én gang" && d.height == 100.5
+    assert d.background == .Some(rivlet.Rgba { r: 255, g: 255, b: 255, a: 136 })
+    assert [n.id.clone() for n in d.nodes] == ["wing", "p", "inner", "c", "r", "radial", "both", "e"]
+    assert [n.end for n in d.nodes] == [4, 2, 4, 4, 5, 6, 7, 8]
+    assert d.nodes[0].name == "Venstre vinge" && d.nodes[1].name == "p"
+    // A single radius rounds both ways.
+    assert d.nodes[4].shape == .Rect { x: 1.0, y: 2.0, w: 30.0, h: 40.0, rx: 5.0, ry: 5.0 }
+    assert d.timelines[0].tracks[1].keys[1].value == .Color(rivlet.Rgba { r: 0, g: 0, b: 255, a: 255 })
+    // Without a `timelineId` an instance plays the component's first.
+    assert d.components[1].nodes[0].shape == .Instance { component: 0, timeline: .Some(0), offset_ms: 0.0, speed: 1.0 }
+    assert d.components[1].nodes[1].shape == .Instance { component: 0, timeline: .Some(1), offset_ms: -120.0, speed: 0.5 }
+    assert d.nodes[6].shape == .Instance { component: 1, timeline: .None, offset_ms: 0.0, speed: 1.0 }
+    let .Gradient(g) = d.nodes[5].fill else { assert false; return }
+    assert g.line == .Radial { center: rivlet.Point { x: 1.0, y: 2.0 }, radius: 9.0, focus: rivlet.Point { x: 3.0, y: 2.0 } }
+    let .Some(m) = d.machine else { return }
+    assert m.states[1].timeline == .Some(1) && m.states[2].timeline == .None
+    assert m.transitions[2].from == .None && m.transitions[2].to == 2
+    assert m.inputs[0].initial == 1.0
+}
+
+priv fn refusal(text: str) -> str {
+    match try parse(text) {
+        .Ok(_) => "accepted",
+        .Err(e) => e.what.clone(),
+    }
+}
+
+/// `FULL` with one change.
+priv fn broken(from: str, to: str) -> str {
+    let text = FULL.replace(from, to)
+    if text == FULL { return "the replacement did nothing" }
+    refusal(text)
+}
+
+test "wrong files are refused with a message that says where" {
+    assert refusal("") == "not JSON from byte 1"
+    assert refusal("[1, 2") == "not JSON from byte 6"
+    assert refusal("[]") == "the document must be an object"
+    assert refusal("{}") == "version is missing"
+    assert broken("\"version\": 1", "\"version\": 2") == "this version is not supported; the engine reads version 1"
+    assert broken("\"width\": 200", "\"width\": 0") == "artboard: width must be above 0"
+    assert broken("\"id\": \"inner\"", "\"id\": \"p\"") == "node \"p\" needs an id of its own"
+    assert broken("\"id\": \"e\"", "\"name\": \"e\"") == "node 8: id is missing"
+    assert broken("M0 0L10 0L10 10Z", "M0 0L10 x") == "node \"p\": d is not path data from byte 9"
+    assert broken("\"opacity\": 0.5", "\"opacity\": \"half\"") == "node \"wing\": opacity must be a number"
+    assert broken("\"opacity\": 0.5", "\"opacity\": 1e12") == "node \"wing\": opacity is out of range"
+    assert broken("\"pivotX\": 3", "\"pivotX\": []") == "node \"wing\": transform: pivotX must be a number"
+    assert broken("\"type\": \"circle\"", "\"type\": \"star\"") == "node \"c\": unknown type \"star\""
+    assert broken("\"fill\": \"white\"", "\"fill\": \"#12\"") == "node \"e\": fill \"#12\" is not a colour"
+    assert broken("\"nodeId\": \"p\"", "\"nodeId\": \"q\"") == "timeline \"idle\": track \"q\": there is no node \"q\" in the document"
+    assert broken("\"nodeId\": \"p\"", "\"nodeId\": \"r\"") == "timeline \"idle\": track \"r\": fillColor cannot animate a gradient"
+    assert broken("\"property\": \"rotation\"", "\"property\": \"trimEnd\"") == "timeline \"idle\": track \"wing\": trimEnd needs a node with a stroke"
+    assert broken("\"t\": 600", "\"t\": 0") == "timeline \"idle\": track \"wing\": keyframes must be in order of t"
+    assert broken("[0.4, 0, 0.2, 1.5]", "[1.4, 0, 0.2, 1]") == "timeline \"idle\": track \"wing\": cubicBezier takes [x1, y1, x2, y2] with x from 0 to 1"
+    assert broken("[0.4, 0, 0.2, 1.5]", "[0.4, 0, 0.2]") == "timeline \"idle\": track \"wing\": cubicBezier takes [x1, y1, x2, y2] with x from 0 to 1"
+    assert broken("\"initialState\": \"rest\"", "\"initialState\": \"x\"") == "stateMachine: there is no state \"x\" in the document"
+    assert broken("\"op\": \"gte\"", "\"op\": \"triggered\"") == "stateMachine: transition 1: triggered \"level\" do not go together"
+    assert broken("\"fireTrigger\"", "\"setBool\"") == "stateMachine: listener 2: setBool \"tap\" do not go together"
+    assert broken("\"nodeId\": \"p\", \"property\": \"d\"", "\"nodeId\": \"r\", \"property\": \"d\"") == "timeline \"idle\": track \"r\": d needs a path"
+    assert broken("M0 0h20v20z", "h20") == "timeline \"idle\": track \"p\": value is not path data from byte 1"
+    assert broken("\"r\": 9, \"fx\"", "\"r\": 0, \"fx\"") == "node \"radial\": fill: r must be above 0"
+    assert broken("\"width\": 2, \"gradient\"", "\"width\": 2, \"gradients\"") == "node \"radial\": stroke: color is missing"
+    assert broken("{ \"type\": \"rect\", \"w\"", "{ \"type\": \"group\", \"w\"") == "node \"radial\": clipPath: type must be path, rect, circle or ellipse"
+    assert broken("M0 0H40V10Z", "M0") == "node \"both\": clipPath: clipPath is not path data from byte 3"
+    assert broken("\"timelineId\": \"still\"", "\"timelineId\": \"x\"") == "component \"pair\": node \"right\": there is no timeline \"x\" in the document"
+}
+
+/// Component `c1` is a dot, and each of the next `n - 1` holds `copies` of the one before.
+priv fn tower(n: u64, copies: u64) -> str {
+    let out = "{\"version\":1,\"artboard\":{\"width\":1,\"height\":1},\"components\":["
+    for i in 1..n + 1 {
+        out.push(if i > 1 { "," } else { "" })
+        out.push("{\"id\":\"c$i\",\"width\":1,\"height\":1,\"nodes\":[")
+        if i == 1 { out.push("{\"id\":\"dot\",\"type\":\"circle\",\"r\":1}") }
+        for k in 0..(if i == 1 { 0 } else { copies }) {
+            out.push("${if k > 0 { "," } else { "" }}{\"id\":\"i$k\",\"type\":\"instance\",\"componentId\":\"c${i - 1}\"}")
+        }
+        out.push("]}")
+    }
+    out.push("],\"nodes\":[{\"id\":\"top\",\"type\":\"instance\",\"componentId\":\"c$n\"}]}")
+    out
+}
+
+test "components cannot hold themselves, nest without end, or multiply into millions" {
+    assert broken("\"componentId\": \"dot\" }", "\"componentId\": \"pair\" }") == "component \"pair\": node \"left\": there is no component \"pair\" before this one"
+    assert refusal(tower(8, 2)) == "accepted"
+    assert refusal(tower(9, 1)) == "components are nested too deep"
+    assert refusal(tower(6, 10)).ends_with("the instances add up to too many nodes")
+}
+
+test "no prefix of a good file crashes the reader" {
+    let text = std.bytes.of_str(FULL)
+    for n in 0..text.len() { assert (try parse(text[..n])).is_err() }
+}
+
+test "groups nested without end are refused" {
+    let deep = "{\"version\":1,\"artboard\":{\"width\":1,\"height\":1},\"nodes\":["
+    for i in 0..60 { deep.push("{\"id\":\"g$i\",\"type\":\"group\",\"children\":[") }
+    for _ in 0..60 { deep.push("]}") }
+    deep.push("]}")
+    assert refusal(deep) != "accepted"
+}

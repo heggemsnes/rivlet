@@ -1,0 +1,115 @@
+/// CSS colours in, hex out, and interpolation without dark fringes.
+namespace rivlet.color
+
+pub const TRANSPARENT: rivlet.Rgba = rivlet.Rgba { r: 0, g: 0, b: 0, a: 0 }
+pub const BLACK: rivlet.Rgba = rivlet.Rgba { r: 0, g: 0, b: 0, a: 255 }
+
+/// The CSS names design tools write. Anything else is written as hex.
+const NAMES: [(str, u32); 18] = [
+    ("black", 0x000000ff), ("white", 0xffffffff), ("transparent", 0), ("none", 0), ("currentcolor", 0x000000ff),
+    ("red", 0xff0000ff), ("green", 0x008000ff), ("blue", 0x0000ffff), ("yellow", 0xffff00ff), ("orange", 0xffa500ff),
+    ("purple", 0x800080ff), ("pink", 0xffc0cbff), ("gray", 0x808080ff), ("grey", 0x808080ff), ("silver", 0xc0c0c0ff),
+    ("navy", 0x000080ff), ("teal", 0x008080ff), ("lime", 0x00ff00ff),
+]
+
+/// As 0xRRGGBBAA, the form in draw commands.
+pub fn pack(c: rivlet.Rgba) -> u32 { (c.r.to_u32() << 24) | (c.g.to_u32() << 16) | (c.b.to_u32() << 8) | c.a.to_u32() }
+
+pub fn unpack(v: u32) -> rivlet.Rgba {
+    rivlet.Rgba { r: (v >> 24).to_u8(), g: (v >> 16).to_u8(), b: (v >> 8).to_u8(), a: v.to_u8() }
+}
+
+/// The value of a hex digit, or 16.
+pub fn hex_digit(b: u8) -> u32 {
+    if b >= '0' && b <= '9' { return (b - '0').to_u32() }
+    let lower = b | 32
+    if lower >= 'a' && lower <= 'f' { (lower - 'a').to_u32() + 10 } else { 16 }
+}
+
+/// Reads `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()` and the names above.
+pub fn parse(text: [u8]) -> Option<rivlet.Rgba> {
+    let s = rivlet.trimmed(text)
+    if s.is_empty() { return .None }
+    if s[0] == '#' { return from_hex(s[1..]) }
+    if s[s.len() - 1] == ')' && (rivlet.json.equal_at(s, 0, "rgb(") || rivlet.json.equal_at(s, 0, "rgba(")) { return from_function(s) }
+    for (name, value) in NAMES {
+        if same_word(s, name) { return .Some(unpack(value)) }
+    }
+    .None
+}
+
+/// Compares without regard to case; `name` is lowercase letters.
+priv fn same_word(s: [u8], name: str) -> bool {
+    if s.len() != name.len() { return false }
+    for i in 0..s.len() {
+        if (s[i] | 32) != name.byte(i) { return false }
+    }
+    true
+}
+
+priv fn from_hex(s: [u8]) -> Option<rivlet.Rgba> {
+    let n = s.len()
+    if n != 3 && n != 4 && n != 6 && n != 8 { return .None }
+    let v: u32 = 0
+    for b in s {
+        let digit = hex_digit(b)
+        if digit > 15 { return .None }
+        v = if n < 6 { (v << 8) | (digit * 17) } else { (v << 4) | digit }
+    }
+    .Some(unpack(if n == 3 || n == 6 { (v << 8) | 255 } else { v }))
+}
+
+/// `rgb(1, 2, 3)`, `rgba(1,2,3,.5)`, `rgb(1 2 3 / 50%)`.
+priv fn from_function(s: [u8]) -> Option<rivlet.Rgba> {
+    let channels: [f64; 4] = [0.0, 0.0, 0.0, 1.0]
+    let count: u64 = 0
+    let at: u64 = if s[3] == '(' { 4 } else { 5 }
+    while at < s.len() - 1 {
+        if s[at] == ' ' || s[at] == ',' || s[at] == '/' {
+            at += 1
+            continue
+        }
+        let v = rivlet.number.read(s, mut at) ?? return .None
+        if count == 4 { return .None }
+        let percent = s[at] == '%'
+        if percent { at += 1 }
+        channels[count] = if percent { v / 100.0 } else if count < 3 { v / 255.0 } else { v }
+        count += 1
+    }
+    if count < 3 { return .None }
+    .Some(rivlet.Rgba { r: byte_of(channels[0]), g: byte_of(channels[1]), b: byte_of(channels[2]), a: byte_of(channels[3]) })
+}
+
+priv fn byte_of(unit: f64) -> u8 { (std.f64.clamp(unit, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+
+/// `#rrggbb`, or `#rrggbbaa` when not opaque.
+pub fn to_hex(c: rivlet.Rgba) -> str {
+    let out = "#"
+    let digits: u32 = if c.a == 255 { 6 } else { 8 }
+    // The mask changes nothing; it shows the compiler that the bytes are ASCII.
+    for i in 0..digits { out.push_byte("0123456789abcdef".byte(((pack(c) >> (28 - 4 * i)) & 15).to_u64()) & 127) }
+    out
+}
+
+pub fn with_opacity(c: rivlet.Rgba, opacity: f64) -> rivlet.Rgba {
+    rivlet.Rgba { a: byte_of(c.a.to_f64() / 255.0 * opacity), ..c }
+}
+
+/// Mixes premultiplied, so a fade from transparent takes the other colour's hue the whole way.
+/// `t` is limited to 0..=1: a spring may overshoot a position, but there is no colour past a colour.
+pub fn mix(a: rivlet.Rgba, b: rivlet.Rgba, t: f64) -> rivlet.Rgba {
+    if a == b { return a }
+    let u = std.f64.clamp(t, 0.0, 1.0)
+    let wa = a.a.to_f64() * (1.0 - u)
+    let wb = b.a.to_f64() * u
+    let alpha = wa + wb
+    if alpha <= 0.0 { return TRANSPARENT }
+    rivlet.Rgba {
+        r: blend_channel(a.r, b.r, wa, wb),
+        g: blend_channel(a.g, b.g, wa, wb),
+        b: blend_channel(a.b, b.b, wa, wb),
+        a: (alpha + 0.5).to_u8(),
+    }
+}
+
+priv fn blend_channel(a: u8, b: u8, wa: f64, wb: f64) -> u8 { ((a.to_f64() * wa + b.to_f64() * wb) / (wa + wb) + 0.5).to_u8() }

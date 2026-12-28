@@ -1,0 +1,252 @@
+/// Paths as straight pieces: curves cut up finely enough to look round, and strokes as the shapes
+/// that they cover.
+namespace rivlet_render.outline
+
+/// How far, in pixels, a straight piece may lie from the curve it stands for.
+const TOLERANCE: f64 = 0.025
+/// As many pieces as any curve or round corner gets.
+const MAX_PIECES: f64 = 400.0
+/// Canvas and SVG cut a mitre that would be longer than this many half widths.
+const MITER_LIMIT: f64 = 10.0
+
+@derive(Copy, Eq, Show)
+pub enum Cap { Butt, Round, Square }
+
+@derive(Copy, Eq, Show)
+pub enum Join { Miter, Round, Bevel }
+
+/// One side of a shape, always from its upper end to its lower. `winding` is which way it was drawn.
+@derive(Copy)
+pub struct Edge {
+    pub top: f64
+    pub bottom: f64
+    /// Where it is at `top`, and how far it goes sideways for each pixel down.
+    pub x: f64
+    pub slope: f64
+    pub winding: i32
+}
+
+@derive(Copy)
+priv struct Loop { from: u64, to: u64, closed: bool }
+
+/// A path in pixels, cut into straight pieces.
+pub struct Path {
+    priv points: Vec<rivlet.Point>
+    /// By point: whether it lies inside a curve, where the stroke bends without a join.
+    priv soft: Vec<bool>
+    priv loops: Vec<Loop>
+    priv start: rivlet.Point
+    priv is_open: bool
+}
+
+pub fn Path.new() -> Path { Path { points: [], soft: [], loops: [], start: rivlet.Point { x: 0.0, y: 0.0 }, is_open: false } }
+
+pub fn Path.clear(mut p: Path) {
+    p.points.clear()
+    p.soft.clear()
+    p.loops.clear()
+    p.is_open = false
+}
+
+pub fn Path.move_to(mut p: Path, at: rivlet.Point) {
+    p.start = at
+    p.is_open = false
+}
+
+/// The pen's place. Drawing on after a `close` starts from where that part began.
+priv fn Path.pen(mut p: Path) -> rivlet.Point {
+    if !p.is_open {
+        let from = p.points.len()
+        p.points.push(p.start)
+        p.soft.push(false)
+        p.loops.push(Loop { from, to: from + 1, closed: false })
+        p.is_open = true
+    }
+    p.points[p.points.len() - 1]
+}
+
+priv fn Path.add(mut p: Path, at: rivlet.Point, soft: bool) {
+    // Pieces without a length have no direction, which a stroke needs.
+    let last = p.points[p.points.len() - 1]
+    if rivlet.length(at.x - last.x, at.y - last.y) < 1e-9 { return }
+    p.points.push(at)
+    p.soft.push(soft)
+    let end = p.loops.len() - 1
+    p.loops[end].to = p.points.len()
+}
+
+pub fn Path.line_to(mut p: Path, to: rivlet.Point) {
+    let _ = p.pen()
+    p.add(to, false)
+}
+
+/// `n` rounded up, but no more than `MAX_PIECES`. Written so that NaN counts as one.
+priv fn at_least_one(n: f64) -> u64 { if n > 1.0 { std.f64.ceil(std.f64.min(n, MAX_PIECES)).to_u64() } else { 1 } }
+
+/// How many pieces a curve needs whose control points bend by `bend` (Wang's formula).
+priv fn pieces(bend: f64) -> u64 { at_least_one(std.f64.sqrt(bend / TOLERANCE)) }
+
+/// How far three points in a row are from being evenly spaced on a line.
+priv fn bend(a: rivlet.Point, b: rivlet.Point, c: rivlet.Point) -> f64 { rivlet.length(a.x - 2.0 * b.x + c.x, a.y - 2.0 * b.y + c.y) }
+
+pub fn Path.quad_to(mut p: Path, c: rivlet.Point, to: rivlet.Point) {
+    let from = p.pen()
+    let n = pieces(0.25 * bend(from, c, to))
+    for i in 1..n + 1 {
+        let t = i.to_f64() / n.to_f64()
+        p.add(from.towards(c, t).towards(c.towards(to, t), t), i < n)
+    }
+}
+
+pub fn Path.cubic_to(mut p: Path, c1: rivlet.Point, c2: rivlet.Point, to: rivlet.Point) {
+    let from = p.pen()
+    let n = pieces(0.75 * std.f64.max(bend(from, c1, c2), bend(c1, c2, to)))
+    for i in 1..n + 1 {
+        let t = i.to_f64() / n.to_f64()
+        let middle = c1.towards(c2, t)
+        let first = from.towards(c1, t).towards(middle, t)
+        p.add(first.towards(middle.towards(c2.towards(to, t), t), t), i < n)
+    }
+}
+
+pub fn Path.close(mut p: Path) {
+    if !p.is_open { return }
+    p.is_open = false
+    let last = p.loops.len() - 1
+    p.loops[last].closed = true
+    // The end is often written out where the start is. As two corners they would get two joins.
+    let end = p.points[p.points.len() - 1]
+    if p.points.len() - p.loops[last].from > 1 && rivlet.length(end.x - p.start.x, end.y - p.start.y) < 1e-6 {
+        p.points.truncate(p.points.len() - 1)
+        p.soft.truncate(p.soft.len() - 1)
+        p.loops[last].to = p.points.len()
+    }
+}
+
+pub fn push_edge(mut out: Vec<Edge>, a: rivlet.Point, b: rivlet.Point) {
+    // Nothing above the picture is ever drawn.
+    if a.y == b.y || (a.y <= 0.0 && b.y <= 0.0) || !(a.x + a.y + b.x + b.y).is_finite() { return }
+    let slope = (b.x - a.x) / (b.y - a.y)
+    // So nearly flat that it lies between two lines.
+    if !slope.is_finite() { return }
+    out.push(if a.y < b.y { Edge { top: a.y, bottom: b.y, x: a.x, slope, winding: 1 } } else { Edge { top: b.y, bottom: a.y, x: b.x, slope, winding: -1 } })
+}
+
+/// The sides of what the path encloses. Open parts are closed with a line.
+pub fn Path.fill(p: Path, mut out: Vec<Edge>) {
+    for l in p.loops {
+        for i in l.from..l.to { push_edge(mut out, p.points[i], p.points[if i + 1 < l.to { i + 1 } else { l.from }]) }
+    }
+}
+
+/// How a stroke is drawn, in the units of a shape that `m` puts on the screen.
+@derive(Copy)
+pub struct Pen {
+    pub half: f64
+    pub cap: Cap
+    pub join: Join
+    pub m: rivlet.Matrix
+    /// The largest turn, in radians, between two corners of what should look round.
+    step: f64
+}
+
+pub fn Pen.new(width: f64, cap: Cap, join: Join, m: rivlet.Matrix) -> Pen {
+    let half = width / 2.0
+    let size = std.f64.max(rivlet.length(m.a, m.b), rivlet.length(m.c, m.d)) * half
+    let step = if size <= TOLERANCE { std.f64.PI } else { 2.0 * std.f64.acos(1.0 - std.f64.min(TOLERANCE / size, 1.0)) }
+    Pen { half, cap, join, m, step }
+}
+
+/// The sides of the stroke. It is made of pieces that overlap and are all drawn the same way
+/// around, so filled as non-zero they are one shape.
+pub fn Path.stroke(p: Path, pen: Pen, mut out: Vec<Edge>) {
+    let .Some(back) = pen.m.inverse() else { return }
+    if !(pen.half > 0.0) { return }
+    for l in p.loops {
+        // Widths and joins belong to the shape's own units, which may be stretched on the screen.
+        let points = [back.apply(p.points[i]) for i in l.from..l.to]
+        let n = points.len()
+        if n < 2 { continue }
+        let sides = if l.closed { n } else { n - 1 }
+        let ways = [direction(points[i], points[(i + 1) % n]) for i in 0..sides]
+        for i in 0..sides {
+            let (a, b, w) = (points[i], points[(i + 1) % n], across(ways[i], pen.half))
+            pen.piece([moved(a, w, 1.0), moved(b, w, 1.0), moved(b, w, -1.0), moved(a, w, -1.0)], mut out)
+        }
+        for i in 1..sides { pen.corner(points[i], ways[i - 1], ways[i], p.soft[l.from + i], mut out) }
+        if l.closed {
+            pen.corner(points[0], ways[sides - 1], ways[0], false, mut out)
+        } else {
+            pen.end(points[0], turned(ways[0]), mut out)
+            pen.end(points[n - 1], ways[sides - 1], mut out)
+        }
+    }
+}
+
+priv fn direction(a: rivlet.Point, b: rivlet.Point) -> rivlet.Point {
+    let size = std.f64.max(rivlet.length(b.x - a.x, b.y - a.y), 1e-300)
+    rivlet.Point { x: (b.x - a.x) / size, y: (b.y - a.y) / size }
+}
+
+priv fn turned(v: rivlet.Point) -> rivlet.Point { rivlet.Point { x: -v.x, y: -v.y } }
+
+/// `size` long and a quarter turn from `way`.
+priv fn across(way: rivlet.Point, size: f64) -> rivlet.Point { rivlet.Point { x: -way.y * size, y: way.x * size } }
+
+priv fn moved(p: rivlet.Point, v: rivlet.Point, by: f64) -> rivlet.Point { rivlet.Point { x: p.x + v.x * by, y: p.y + v.y * by } }
+
+/// Adds one convex piece, clockwise on the screen whichever way it was given.
+priv fn Pen.piece(pen: Pen, corners: [rivlet.Point], mut out: Vec<Edge>) {
+    let on_screen = [pen.m.apply(c) for c in corners]
+    let n = on_screen.len()
+    let area: f64 = 0.0
+    for i in 0..n {
+        let (a, b) = (on_screen[i], on_screen[(i + 1) % n])
+        area += a.x * b.y - b.x * a.y
+    }
+    for i in 0..n {
+        let (a, b) = (on_screen[i], on_screen[(i + 1) % n])
+        if area >= 0.0 { push_edge(mut out, a, b) } else { push_edge(mut out, b, a) }
+    }
+}
+
+/// Fills the gap on the outside of a turn.
+priv fn Pen.corner(pen: Pen, at: rivlet.Point, before: rivlet.Point, after: rivlet.Point, soft: bool, mut out: Vec<Edge>) {
+    let cross = before.x * after.y - before.y * after.x
+    let dot = before.x * after.x + before.y * after.y
+    if std.f64.abs(cross) < 1e-9 && dot > 0.0 { return }
+    let side = if cross > 0.0 { -pen.half } else { pen.half }
+    let (from, to) = (across(before, side), across(after, side))
+    if soft || pen.join is .Round {
+        pen.fan(at, from, std.f64.atan2(cross, dot), mut out)
+    } else if pen.join is .Miter && 2.0 <= MITER_LIMIT * MITER_LIMIT * (1.0 + dot) {
+        let tip = rivlet.Point { x: from.x + to.x, y: from.y + to.y }
+        pen.piece([at, moved(at, from, 1.0), moved(at, tip, 1.0 / (1.0 + dot)), moved(at, to, 1.0)], mut out)
+    } else {
+        pen.piece([at, moved(at, from, 1.0), moved(at, to, 1.0)], mut out)
+    }
+}
+
+/// A slice of a disc around `at`, from `from` and `turn` radians on.
+priv fn Pen.fan(pen: Pen, at: rivlet.Point, from: rivlet.Point, turn: f64, mut out: Vec<Edge>) {
+    let n = at_least_one(std.f64.abs(turn) / pen.step + 1.0)
+    let corners: Vec<rivlet.Point> = [at]
+    for i in 0..n + 1 {
+        let (s, c) = std.f64.sin_cos(turn * i.to_f64() / n.to_f64())
+        corners.push(rivlet.Point { x: at.x + from.x * c - from.y * s, y: at.y + from.x * s + from.y * c })
+    }
+    pen.piece(corners, mut out)
+}
+
+/// What the stroke has beyond its end, where `way` points out of the line.
+priv fn Pen.end(pen: Pen, at: rivlet.Point, way: rivlet.Point, mut out: Vec<Edge>) {
+    let side = across(way, pen.half)
+    match pen.cap {
+        .Butt => {}
+        .Round => pen.fan(at, side, -std.f64.PI, mut out)
+        .Square => {
+            let far = moved(at, way, pen.half)
+            pen.piece([moved(at, side, 1.0), moved(far, side, 1.0), moved(far, side, -1.0), moved(at, side, -1.0)], mut out)
+        }
+    }
+}

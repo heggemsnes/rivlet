@@ -1,0 +1,98 @@
+namespace rivlet.trim
+
+priv fn trimmed(d: str, start: f64, end: f64, offset: f64) -> Vec<rivlet.path.Segment> fails { rivlet.path.Malformed } {
+    let out: Vec<rivlet.path.Segment> = []
+    Measure.of(rivlet.path.parse(d)?).window(start, end, offset, mut out)
+    out
+}
+
+priv fn close(a: f64, b: f64, tolerance: f64) -> bool { std.f64.abs(a - b) <= tolerance }
+
+test "lengths are exact" {
+    assert Measure.of(rivlet.path.parse("M0 0H30V40")?).total == 70.0
+    assert Measure.of(rivlet.path.parse("M0 0H30V40Z")?).total == 120.0
+    let circle = Measure.of(rivlet.path.from_shape(.Circle { cx: 0.0, cy: 0.0, r: 100.0 })?)
+    // The four cubics of a circle are 0.02 % off a real one.
+    assert close(circle.total, std.f64.TAU * 100.0, 0.15)
+    // A parabola with a known length: y = x^2 from 0 to 1.
+    let parabola = Measure.of(rivlet.path.parse("M0 0Q.5 0 1 1")?)
+    assert close(parabola.total, 1.478942857544597, 1e-6)
+}
+
+test "a window on lines cuts by length across corners" {
+    assert trimmed("M0 0H30V70", 0.2, 0.5, 0.0)? == [
+        .Move(rivlet.Point { x: 20.0, y: 0.0 }), .Line(rivlet.Point { x: 30.0, y: 0.0 }), .Line(rivlet.Point { x: 30.0, y: 20.0 }),
+    ]
+    // Backwards is the same window.
+    assert trimmed("M0 0H30V70", 0.5, 0.2, 0.0)? == trimmed("M0 0H30V70", 0.2, 0.5, 0.0)?
+    assert trimmed("M0 0H30V70", 0.4, 0.4, 0.0)?.is_empty()
+    assert is_whole(0.0, 1.0) && is_whole(1.0, 0.0) && !is_whole(0.0, 0.99)
+}
+
+test "a cut curve is as long as its share, and lies on the original" {
+    // Parameter and length differ a lot here.
+    let d = "M0 0C0 90 10 100 100 100"
+    let whole = rivlet.path.parse(d)?
+    let total = Measure.of(whole).total
+    for i in 0..10 {
+        let part = trimmed(d, i.to_f64() / 10.0, (i + 1).to_f64() / 10.0, 0.0)?
+        assert part.len() == 2
+        assert close(Measure.of(part).total, total / 10.0, total * 1e-5)
+    }
+    // Two halves meet, and the seam is on the curve.
+    let left = trimmed(d, 0.0, 0.5, 0.0)?
+    let right = trimmed(d, 0.5, 1.0, 0.0)?
+    let .Cubic { to, .. } = left[1] else { return }
+    let .Move(from) = right[0] else { return }
+    assert close(to.x, from.x, 1e-4) && close(to.y, from.y, 1e-4)
+    // The curve is its own mirror image about x + y = 100, so half its length is on that line.
+    assert close(to.x + to.y, 100.0, 1e-3)
+}
+
+test "quadratics are cut as quadratics" {
+    let part = trimmed("M0 0Q50 100 100 0", 0.5, 1.0, 0.0)?
+    let .Move(from) = part[0] else { return }
+    assert close(from.x, 50.0, 1e-4) && close(from.y, 50.0, 1e-4)
+    assert part[1] is .Quad { .. }
+}
+
+test "the offset wraps, and a closed loop has no seam" {
+    // The window covers the end of the open line and its start: two strokes.
+    let open = trimmed("M0 0H100", 0.0, 0.5, 0.75)?
+    assert open == [
+        .Move(rivlet.Point { x: 75.0, y: 0.0 }), .Line(rivlet.Point { x: 100.0, y: 0.0 }),
+        .Move(rivlet.Point { x: 0.0, y: 0.0 }), .Line(rivlet.Point { x: 25.0, y: 0.0 }),
+    ]
+    // Over the corner where a square starts and ends: one stroke.
+    let square = trimmed("M0 0H100V100H0Z", 0.0, 0.25, 0.875)?
+    assert square == [
+        .Move(rivlet.Point { x: 0.0, y: 50.0 }), .Line(rivlet.Point { x: 0.0, y: 0.0 }), .Line(rivlet.Point { x: 50.0, y: 0.0 }),
+    ]
+    assert trimmed("M0 0H100", 0.0, 0.5, -0.25)? == open
+    assert trimmed("M0 0H100", 0.0, 0.5, 5.75)? == open
+}
+
+test "subpaths share one length and stay apart" {
+    let part = trimmed("M0 0H10M0 5H10", 0.25, 0.75, 0.0)?
+    assert part == [
+        .Move(rivlet.Point { x: 5.0, y: 0.0 }), .Line(rivlet.Point { x: 10.0, y: 0.0 }),
+        .Move(rivlet.Point { x: 0.0, y: 5.0 }), .Line(rivlet.Point { x: 5.0, y: 5.0 }),
+    ]
+}
+
+test "points and cusps do not upset the cutting" {
+    assert trimmed("M5 5L5 5Z", 0.0, 0.5, 0.0)?.is_empty()
+    // The curve turns on the spot halfway, where its speed is zero.
+    let cusp = trimmed("M0 0C100 100 0 100 100 0", 0.0, 0.5, 0.0)?
+    let .Cubic { to, .. } = cusp[1] else { return }
+    assert close(to.x, 50.0, 0.01) && close(to.y, 75.0, 0.01)
+}
+
+test "a window up to the end does not spill over to the start" {
+    // A length where 0.42 and 0.58 of it add up to a hair more than the whole, for some of these.
+    for i in 1..200 {
+        let start = i.to_f64() / 200.0
+        let part = trimmed("M163.63 247.41L53.73 310.87", start, 1.0, 0.0)?
+        assert part.len() == 2
+    }
+}

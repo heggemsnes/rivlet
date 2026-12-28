@@ -1,0 +1,56 @@
+/// What only editors and tools need. `scripts/build.sh` leaves this file out of
+/// `rivlet-player.wasm`, so nothing in `exports.blood` may use it.
+namespace rivlet_wasm
+
+/// Opens an SVG as a document without timelines. `rivlet_text` has one warning per line. Takes text
+/// from a clipboard too, such as shapes without an `<svg>` around them.
+@export("rivlet_import_svg")
+pub fn rivlet_import_svg(svg: [u8]) -> u64 {
+    match try rivlet.svg.parse_pasted(svg) {
+        .Ok(found) => open(found.doc, std.text.join(found.warnings, "\n")),
+        .Err(e) => failed(e.what),
+    }
+}
+
+/// Writes the document as `.rivlet.json` to `rivlet_text`.
+@export("rivlet_export_json")
+pub fn rivlet_export_json(handle: u64) { set_text(handle) { p => rivlet.format.write(p.doc) } }
+
+/// Encodes timeline `index` as it is at `time_ms`, and answers the length in bytes like
+/// `rivlet_render`. The state machine is not asked and does not notice. An index past the last one
+/// gives the design as drawn.
+@export("rivlet_eval_timeline")
+pub fn rivlet_eval_timeline(handle: u64, index: u32, time_ms: f64) -> u32 {
+    with_player(handle, 0) { p =>
+        p.scrub(index.to_u64(), time_ms)
+        p.render().len().to_u32()
+    }
+}
+
+/// Writes the matrix, boxes and pivot of every visible node in the last pose to `rivlet_text`. See
+/// `Player.bounds_json` for the shape of it.
+@export("rivlet_node_bounds_json")
+pub fn rivlet_node_bounds_json(handle: u64) { set_text(handle) { p => p.bounds_json() } }
+
+/// Writes what the last pose gives node `index` to `rivlet_text`, by the names tracks use.
+@export("rivlet_node_props_json")
+pub fn rivlet_node_props_json(handle: u64, index: u32) { set_text(handle) { p => p.props_json(index.to_u64()) } }
+
+/// The index of the topmost shape at a point on the artboard, or -1.
+@export("rivlet_pick")
+pub fn rivlet_pick(handle: u64, x: f64, y: f64) -> i32 {
+    with_player(handle, -1) { p => if p.pick(rivlet.Point { x, y }) is .Some(i) { i.to_i32() } else { -1 } }
+}
+
+/// How far an ease has come at the fraction `p` of a segment, for drawing its curve. `kind` is 0
+/// linear, 1 hold, 2 Bézier (a to d are x1 y1 x2 y2), 3 spring (a is stiffness, b is damping).
+@export("rivlet_ease")
+pub fn rivlet_ease(kind: u32, a: f64, b: f64, c: f64, d: f64, p: f64, duration_ms: f64) -> f64 {
+    let ease: rivlet.Ease = match kind {
+        1 => .Hold,
+        2 => .CubicBezier { x1: a, y1: b, x2: c, y2: d },
+        3 => .Spring { stiffness: a, damping: b },
+        _ => .Linear,
+    }
+    rivlet.ease.progress(ease, p, duration_ms)
+}

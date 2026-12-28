@@ -1,0 +1,169 @@
+/// The C ABI that the npm package calls, from `engine.ts` and `player.ts`. A handle stands for one
+/// playing document. Every call takes a handle that is no longer valid, and does nothing with it.
+///
+/// Texts and files go in as pointer and length, in memory from `rivlet_alloc`. What comes out
+/// (messages, JSON, draw commands) stays where it is until the next call on the same handle; read it
+/// with the matching `_ptr` and `_len`.
+namespace rivlet_wasm
+
+/// Symbols that this module itself defines. The linker ties them together, so nothing is imported.
+extern service Linked {
+    fn alloc(size: std.ffi.CSize, align: std.ffi.CSize) -> Option<std.ffi.MutPtr<u8>> = "blood_alloc";
+    fn free(p: Option<std.ffi.MutPtr<u8>>, size: std.ffi.CSize) = "blood_free";
+    /// Blood has no slice-to-pointer conversion, but passing a slice to C makes one.
+    fn address(@ptr bytes: [u8]) -> std.ffi.Ptr<u8> = "rivlet_address";
+}
+
+/// What a handle refers to. A load that failed still has a handle, to read the message from.
+priv struct Instance {
+    player: Option<rivlet.Player>
+    /// The error or the warnings from loading, or the last JSON asked for. Not a `str`: a short one
+    /// lives inside the struct, and its address would change when the struct moves.
+    text: std.bytes.Bytes
+}
+
+priv fn failed(why: str) -> u64 { std.hot.box_new(Instance { player: .None, text: std.bytes.Bytes.from_vec(std.bytes.of_str(why)) }) }
+
+@export("rivlet_address")
+pub fn rivlet_address(p: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> { p }
+
+@export("rivlet_alloc")
+pub fn rivlet_alloc(size: u32) -> Option<std.ffi.MutPtr<u8>> {
+    provide { Linked } { Linked.alloc(std.ffi.CSize.from_u64(size.to_u64()), std.ffi.CSize.from_u64(16)) }
+}
+
+@export("rivlet_free")
+pub fn rivlet_free(p: Option<std.ffi.MutPtr<u8>>, size: u32) {
+    provide { Linked } { Linked.free(p, std.ffi.CSize.from_u64(size.to_u64())) }
+}
+
+priv fn open(move doc: rivlet.Document, text: str) -> u64 {
+    match try rivlet.Player.new(move doc) {
+        .Ok(player) => std.hot.box_new(Instance { player: .Some(player), text: std.bytes.Bytes.from_vec(std.bytes.of_str(text)) }),
+        .Err(e) => failed("bad path data at byte ${e.at}"),
+    }
+}
+
+/// Opens a `.rivlet.json`. Check `rivlet_ok`; the message is in `rivlet_text`.
+@export("rivlet_load_json")
+pub fn rivlet_load_json(json: [u8]) -> u64 {
+    match try rivlet.format.parse(json) {
+        .Ok(doc) => open(doc, ""),
+        .Err(e) => failed(e.what),
+    }
+}
+
+@export("rivlet_destroy")
+pub fn rivlet_destroy(handle: u64) { let _ = std.hot.try_box_drop<Instance>(handle) }
+
+/// Runs `body` on the player, or answers `otherwise` when there is none.
+priv fn with_player<R>(handle: u64, move otherwise: R, body: (mut rivlet.Player) -> R) -> R {
+    let .Some(it) = std.hot.try_box_take<Instance>(handle) else { return otherwise }
+    let answer = match move it.player {
+        .Some(p) => {
+            let a = body(mut p)
+            it.player = .Some(p)
+            a
+        }
+        .None => {
+            it.player = .None
+            otherwise
+        }
+    }
+    let _ = std.hot.try_box_put<Instance>(handle, move it)
+    answer
+}
+
+@export("rivlet_ok")
+pub fn rivlet_ok(handle: u64) -> bool { with_player(handle, false) { _ => true } }
+
+/// The inputs answer 1 if the document has an input of that name and kind.
+@export("rivlet_set_bool")
+pub fn rivlet_set_bool(handle: u64, name: [u8], value: bool) -> bool {
+    with_player(handle, false) { p => p.set_bool(std.text.from_utf8_lossy(name), value) }
+}
+
+@export("rivlet_set_number")
+pub fn rivlet_set_number(handle: u64, name: [u8], value: f64) -> bool {
+    with_player(handle, false) { p => p.set_number(std.text.from_utf8_lossy(name), value) }
+}
+
+@export("rivlet_fire_trigger")
+pub fn rivlet_fire_trigger(handle: u64, name: [u8]) -> bool {
+    with_player(handle, false) { p => p.fire(std.text.from_utf8_lossy(name)) }
+}
+
+/// `kind` is 0 move (or enter), 1 leave, 2 down, 3 up; the point is in artboard coordinates.
+@export("rivlet_pointer_event")
+pub fn rivlet_pointer_event(handle: u64, kind: u32, x: f64, y: f64) {
+    let what: rivlet.Pointer = match kind { 0 => .Move, 1 => .Leave, 2 => .Down, 3 => .Up, _ => return }
+    with_player(handle, ()) { p => p.pointer(what, rivlet.Point { x, y }) }
+}
+
+/// Whether pointer events can do anything here, so that a page need not wake for each one.
+@export("rivlet_has_listeners")
+pub fn rivlet_has_listeners(handle: u64) -> bool { with_player(handle, false) { p => p.has_listeners() } }
+
+/// Advances the animation. 0 means that it rests until an input changes.
+@export("rivlet_step")
+pub fn rivlet_step(handle: u64, dt_ms: f64) -> bool { with_player(handle, false) { p => p.step(dt_ms) } }
+
+/// Encodes the current frame and answers its length in bytes.
+@export("rivlet_render")
+pub fn rivlet_render(handle: u64) -> u32 { with_player(handle, 0) { p => p.render().len().to_u32() } }
+
+/// Aligned to 4 bytes. Memory may move when it grows, so ask again after `rivlet_render`.
+@export("rivlet_cmd_ptr")
+pub fn rivlet_cmd_ptr(handle: u64) -> Option<std.ffi.Ptr<u8>> {
+    let .Some(it) = std.hot.try_box_take<Instance>(handle) else { return .None }
+    let at: Option<std.ffi.Ptr<u8>> = if it.player is .Some(p) { provide { Linked } { .Some(Linked.address(p.commands())) } } else { .None }
+    let _ = std.hot.try_box_put<Instance>(handle, move it)
+    at
+}
+
+@export("rivlet_cmd_len")
+pub fn rivlet_cmd_len(handle: u64) -> u32 { with_player(handle, 0) { p => p.commands().len().to_u32() } }
+
+@export("rivlet_artboard_width")
+pub fn rivlet_artboard_width(handle: u64) -> f64 { with_player(handle, 0.0) { p => p.doc.width } }
+
+@export("rivlet_artboard_height")
+pub fn rivlet_artboard_height(handle: u64) -> f64 { with_player(handle, 0.0) { p => p.doc.height } }
+
+/// Changes when the state does. Cheap enough to ask on every frame.
+@export("rivlet_state_index")
+pub fn rivlet_state_index(handle: u64) -> u32 { with_player(handle, 0) { p => p.state_index().to_u32() } }
+
+/// Puts `make`'s answer in the instance's text.
+priv fn set_text(handle: u64, make: rivlet.Player -> str) {
+    let .Some(it) = std.hot.try_box_take<Instance>(handle) else { return }
+    if it.player is .Some(p) {
+        it.text.clear()
+        it.text.push_str(make(p))
+    }
+    let _ = std.hot.try_box_put<Instance>(handle, move it)
+}
+
+/// Writes the state, its progress and all inputs as JSON to `rivlet_text`.
+@export("rivlet_state_info_json")
+pub fn rivlet_state_info_json(handle: u64) { set_text(handle) { p => p.state_json() } }
+
+@export("rivlet_text_ptr")
+pub fn rivlet_text_ptr(handle: u64) -> Option<std.ffi.Ptr<u8>> {
+    let .Some(it) = std.hot.try_box_take<Instance>(handle) else { return .None }
+    let p = provide { Linked } { Linked.address(it.text) }
+    let _ = std.hot.try_box_put<Instance>(handle, move it)
+    .Some(p)
+}
+
+@export("rivlet_text_len")
+pub fn rivlet_text_len(handle: u64) -> u32 {
+    let .Some(it) = std.hot.try_box_take<Instance>(handle) else { return 0 }
+    let n = it.text.len().to_u32()
+    let _ = std.hot.try_box_put<Instance>(handle, move it)
+    n
+}
+
+/// Which `RV2D` version `rivlet_render` writes. Also the build's entry point.
+@export("rivlet_abi")
+pub fn rivlet_abi() -> u32 { rivlet.rv2d.VERSION }

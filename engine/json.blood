@@ -1,0 +1,306 @@
+/// JSON as a flat list of values that point into the source. Strict, and small: this is most of
+/// what a page downloads to read a document.
+namespace rivlet.json
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Null, False, True, Number, Text, List, Object }
+
+/// `from..to` are the value's bytes; for a text, those between the quotes. An object's fields are
+/// its key and value in turn.
+@derive(Copy)
+priv struct Item { kind: Kind, from: u64, to: u64, end: u64 }
+
+pub struct Document { priv source: [u8], priv items: Vec<Item> }
+
+/// One value in a document.
+@derive(Copy)
+pub struct Value { priv source: [u8], priv items: [Item], priv at: u64 }
+
+/// The text stops being JSON at byte `at`.
+@derive(Copy, Eq, Show)
+pub struct Malformed { pub at: u64 }
+
+const MAX_DEPTH: u64 = 128
+
+pub fn Document.parse(source: [u8]) -> Document from { source } fails { Malformed } {
+    if !std.bytes.is_valid_utf8(source) { fail Malformed { at: 0 } }
+    let items: Vec<Item> = []
+    // Some editors save a byte order mark.
+    let at: u64 = if source.len() > 3 && source[0] == 0xef { 3 } else { 0 }
+    read_value(source, mut at, mut items, 0)?
+    skip_space(source, mut at)
+    if at != source.len() { fail Malformed { at } }
+    Document { source, items }
+}
+
+pub fn Document.root(d: Document) -> Value from { d } { Value { source: d.source, items: d.items.view_of(), at: 0 } }
+
+priv fn skip_space(s: [u8], mut at: u64) {
+    while at < s.len() && (s[at] == ' ' || s[at] == '\n' || s[at] == '\r' || s[at] == '\t') { at += 1 }
+}
+
+/// Moves past `b`, if it comes next.
+priv fn takes(s: [u8], mut at: u64, b: u8) -> bool {
+    skip_space(s, mut at)
+    if at >= s.len() || s[at] != b { return false }
+    at += 1
+    true
+}
+
+@inline(never)
+priv fn read_value(s: [u8], mut at: u64, mut items: Vec<Item>, depth: u64) fails { Malformed } {
+    skip_space(s, mut at)
+    if at >= s.len() || depth > MAX_DEPTH { fail Malformed { at } }
+    let index = items.len()
+    let from = at
+    let c = s[at]
+    if c == '"' {
+        read_text(s, mut at)?
+        items.push(Item { kind: .Text, from: from + 1, to: at - 1, end: index + 1 })
+        return
+    }
+    if c == '{' || c == '[' {
+        let object = c == '{'
+        let close: u8 = if object { '}' } else { ']' }
+        items.push(Item { kind: if object { .Object } else { .List }, from, to: from, end: 0 })
+        at += 1
+        if !takes(s, mut at, close) {
+            while true {
+                if object {
+                    skip_space(s, mut at)
+                    if at >= s.len() || s[at] != '"' { fail Malformed { at } }
+                    read_value(s, mut at, mut items, depth + 1)?
+                    if !takes(s, mut at, ':') { fail Malformed { at } }
+                }
+                read_value(s, mut at, mut items, depth + 1)?
+                if takes(s, mut at, ',') { continue }
+                if takes(s, mut at, close) { break }
+                fail Malformed { at }
+            }
+        }
+        items[index].end = items.len()
+        return
+    }
+    let kind: Kind = if takes_word(s, mut at, "null") {
+        .Null
+    } else if takes_word(s, mut at, "true") {
+        .True
+    } else if takes_word(s, mut at, "false") {
+        .False
+    } else {
+        let digit = if c == '-' { from + 1 } else { from }
+        if !rivlet.number.is_digit(s, digit) || rivlet.number.read(s, mut at).is_none() { fail Malformed { at } }
+        .Number
+    }
+    items.push(Item { kind, from, to: at, end: index + 1 })
+}
+
+priv fn takes_word(s: [u8], mut at: u64, word: str) -> bool {
+    if !equal_at(s, at, word) { return false }
+    at += word.len()
+    true
+}
+
+/// Whether `word` stands at `at` in `s`.
+pub fn equal_at(s: [u8], at: u64, word: str) -> bool {
+    if at > s.len() || s.len() - at < word.len() { return false }
+    for i in 0..word.len() {
+        if s[at + i] != word.byte(i) { return false }
+    }
+    true
+}
+
+priv fn read_text(s: [u8], mut at: u64) fails { Malformed } {
+    at += 1
+    while at < s.len() && s[at] != '"' {
+        if s[at] < ' ' { fail Malformed { at } }
+        if s[at] == '\\' {
+            if escaped(s, at) is .None { fail Malformed { at } }
+            at += 1
+        }
+        at += 1
+    }
+    if at >= s.len() { fail Malformed { at } }
+    at += 1
+}
+
+/// The character that the escape at `at` stands for.
+priv fn escaped(s: [u8], at: u64) -> Option<u32> {
+    if at + 1 >= s.len() { return .None }
+    match s[at + 1] {
+        '"' | '\\' | '/' => .Some(s[at + 1].to_u32()),
+        'n' => .Some('\n'),
+        't' => .Some('\t'),
+        'r' => .Some('\r'),
+        'b' => .Some(8),
+        'f' => .Some(12),
+        'u' => hex4(s, at + 2),
+        _ => .None,
+    }
+}
+
+priv fn hex4(s: [u8], at: u64) -> Option<u32> {
+    if at + 4 > s.len() { return .None }
+    let v: u32 = 0
+    for i in 0..4 {
+        let digit = rivlet.color.hex_digit(s[at + i])
+        if digit > 15 { return .None }
+        v = v * 16 + digit
+    }
+    .Some(v)
+}
+
+pub fn Value.kind(v: Value) -> Kind { v.items[v.at].kind }
+
+/// The field `key` of an object. `null` counts as left out.
+pub fn Value.get(v: Value, key: str) -> Option<Value> from { v } {
+    if !(v.kind() is .Object) { return .None }
+    let i = v.at + 1
+    while i < v.items[v.at].end {
+        let k = v.items[i]
+        if k.to - k.from == key.len() && equal_at(v.source, k.from, key) {
+            if v.items[i + 1].kind is .Null { return .None }
+            return .Some(Value { source: v.source, items: v.items, at: i + 1 })
+        }
+        i = v.items[i + 1].end
+    }
+    .None
+}
+
+/// Walks a list: start with a cursor of 0.
+pub fn Value.next(v: Value, mut cursor: u64) -> Option<Value> from { v } {
+    let i = if cursor == 0 { v.at + 1 } else { cursor }
+    if !(v.kind() is .List) || i >= v.items[v.at].end { return .None }
+    cursor = v.items[i].end
+    .Some(Value { source: v.source, items: v.items, at: i })
+}
+
+pub fn Value.as_number(v: Value) -> Option<f64> {
+    let i = v.items[v.at]
+    if i.kind is .Number { rivlet.number.parse(v.source[i.from..i.to]) } else { .None }
+}
+
+pub fn Value.as_text(v: Value) -> Option<str> {
+    let i = v.items[v.at]
+    if !(i.kind is .Text) { return .None }
+    let out = std.bytes.Bytes.with_capacity(i.to - i.from)
+    let at = i.from
+    while at < i.to {
+        if v.source[at] != '\\' {
+            out.push_byte(v.source[at])
+            at += 1
+            continue
+        }
+        let c = escaped(v.source, at) ?? 0
+        at += if v.source[at + 1] == 'u' { 6 } else { 2 }
+        // Two \u escapes make one character beyond the first 65536.
+        if c >= 0xd800 && c < 0xdc00 && equal_at(v.source, at, "\\u") {
+            let low = hex4(v.source, at + 2) ?? 0
+            if low >= 0xdc00 && low < 0xe000 {
+                c = 0x10000 + ((c - 0xd800) << 10) + (low - 0xdc00)
+                at += 6
+            }
+        }
+        push_character(mut out, c)
+    }
+    (try out.into_str()).ok()
+}
+
+/// UTF-8. Half a surrogate pair becomes the replacement character.
+pub fn push_character(mut out: std.bytes.Bytes, given: u32) {
+    let c = if given >= 0xd800 && given < 0xe000 { 0xfffdu32 } else { given }
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+        return
+    }
+    if c < 0x800 {
+        out.push_byte((0xc0 | (c >> 6)).to_u8())
+    } else {
+        if c < 0x10000 {
+            out.push_byte((0xe0 | (c >> 12)).to_u8())
+        } else {
+            out.push_byte((0xf0 | (c >> 18)).to_u8())
+            out.push_byte((0x80 | ((c >> 12) & 63)).to_u8())
+        }
+        out.push_byte((0x80 | ((c >> 6) & 63)).to_u8())
+    }
+    out.push_byte((0x80 | (c & 63)).to_u8())
+}
+
+/// Writes compact JSON. The caller opens and closes; the commas come by themselves.
+pub struct Writer { priv out: std.bytes.Bytes, priv follows: bool }
+
+pub fn Writer.new() -> Writer { Writer { out: std.bytes.Bytes.new(), follows: false } }
+pub fn Writer.finish(move w: Writer) -> str { std.text.from_utf8_lossy(w.out) }
+
+priv fn Writer.begin(mut w: Writer) {
+    if w.follows { w.out.push_byte(',') }
+    w.follows = true
+}
+
+pub fn Writer.open(mut w: Writer, bracket: u8) {
+    w.begin()
+    w.out.push_byte(bracket)
+    w.follows = false
+}
+
+pub fn Writer.close(mut w: Writer, bracket: u8) {
+    w.out.push_byte(bracket)
+    w.follows = true
+}
+
+pub fn Writer.key(mut w: Writer, name: str) {
+    w.text(name)
+    w.out.push_byte(':')
+    w.follows = false
+}
+
+/// `null`, `true` or `false`.
+pub fn Writer.word(mut w: Writer, s: str) {
+    w.begin()
+    w.out.push_str(s)
+}
+
+pub fn Writer.number(mut w: Writer, v: f64) {
+    w.begin()
+    rivlet.number.push(mut w.out, v)
+}
+
+@inline(never)
+pub fn Writer.text(mut w: Writer, s: str) {
+    w.begin()
+    w.out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= ' ' && c != '"' && c != '\\' {
+            w.out.push_byte(c)
+            continue
+        }
+        w.out.push_byte('\\')
+        match c {
+            '\n' => w.out.push_byte('n'),
+            '\t' => w.out.push_byte('t'),
+            '"' | '\\' => w.out.push_byte(c),
+            _ => {
+                w.out.push_str(if c < 16 { "u000" } else { "u001" })
+                w.out.push_byte("0123456789abcdef".byte((c % 16).to_u64()))
+            }
+        }
+    }
+    w.out.push_byte('"')
+}
+
+pub fn Writer.field_text(mut w: Writer, name: str, v: str) {
+    w.key(name)
+    w.text(v)
+}
+
+pub fn Writer.field_number(mut w: Writer, name: str, v: f64) {
+    w.key(name)
+    w.number(v)
+}
+
+pub fn Writer.field_flag(mut w: Writer, name: str, v: bool) {
+    w.key(name)
+    w.word(if v { "true" } else { "false" })
+}

@@ -1,0 +1,263 @@
+/// The document model behind `.rivlet.json` version 1. `docs/format.md` describes the file.
+///
+/// References between parts (track to node, transition to state) are indexes here and ids in the
+/// file, so a `Document` that exists has no dangling references.
+namespace rivlet
+
+/// Straight (not premultiplied) sRGB.
+@derive(Copy, Eq, Show)
+pub struct Rgba { pub r: u8, pub g: u8, pub b: u8, pub a: u8 }
+
+@derive(Copy, Eq, Show)
+pub struct Point { pub x: f64, pub y: f64 }
+
+/// Applied as translate(x, y) * translate(pivot) * rotate * skewX * scale * translate(-pivot).
+@derive(Copy, Eq, Show)
+pub struct Transform {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    /// Degrees, clockwise on screen.
+    pub rotation: f64 = 0.0
+    /// Degrees. Only there so that any SVG matrix can be imported; it cannot be animated.
+    pub skew_x: f64 = 0.0
+    pub scale_x: f64 = 1.0
+    pub scale_y: f64 = 1.0
+    pub pivot_x: f64 = 0.0
+    pub pivot_y: f64 = 0.0
+}
+
+@derive(Eq, Show)
+pub enum Shape {
+    Group
+    Path { d: str }
+    Rect { x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64 }
+    Circle { cx: f64, cy: f64, r: f64 }
+    Ellipse { cx: f64, cy: f64, rx: f64, ry: f64 }
+    /// A component, playing one of its own timelines on its own clock.
+    Instance {
+        component: u64
+        /// `.None` shows the component as drawn.
+        timeline: Option<u64>
+        offset_ms: f64
+        speed: f64
+    }
+}
+
+/// Only what is inside the shape can be seen of the node and its descendants.
+@derive(Eq, Show)
+pub struct Clip { pub shape: Shape, pub rule: FillRule = .NonZero }
+
+@derive(Copy, Eq, Show)
+pub struct GradientStop { pub offset: f64, pub color: Rgba }
+
+/// In the node's own coordinates.
+@derive(Copy, Eq, Show)
+pub enum GradientLine {
+    Linear { from: Point, to: Point }
+    /// Runs from the focus, which is inside the circle, out to its edge.
+    Radial { center: Point, radius: f64, focus: Point }
+}
+
+@derive(Eq, Show)
+pub struct Gradient { pub line: GradientLine, pub stops: Vec<GradientStop> }
+
+@derive(Eq, Show)
+pub enum Fill { None, Solid { color: Rgba }, Gradient { gradient: Gradient } }
+
+@derive(Copy, Eq, Show)
+pub enum FillRule { NonZero, EvenOdd }
+
+@derive(Copy, Eq, Show)
+pub enum Cap { Butt, Round, Square }
+
+@derive(Copy, Eq, Show)
+pub enum Join { Miter, Round, Bevel }
+
+@derive(Copy, Eq, Show)
+pub struct Stroke {
+    pub color: Rgba
+    pub width: f64 = 1.0
+    pub cap: Cap = .Butt
+    pub join: Join = .Miter
+    /// Fractions of the whole path's length.
+    pub trim_start: f64 = 0.0
+    pub trim_end: f64 = 1.0
+    pub trim_offset: f64 = 0.0
+}
+
+@derive(Eq, Show)
+pub struct Node {
+    pub id: str
+    pub name: str
+    pub visible: bool = true
+    pub transform: Transform
+    pub opacity: f64 = 1.0
+    pub shape: Shape
+    pub fill: Fill = .None
+    pub fill_rule: FillRule = .NonZero
+    pub stroke: Option<Stroke> = .None
+    /// Takes the place of the stroke's colour.
+    pub stroke_gradient: Option<Gradient> = .None
+    pub clip: Option<Clip> = .None
+    /// One past the node's last descendant; nodes are stored parent first.
+    pub end: u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum Property {
+    X, Y, Rotation, ScaleX, ScaleY, Opacity
+    FillColor, StrokeColor, StrokeWidth
+    TrimStart, TrimEnd, TrimOffset
+    /// The outline of a path node.
+    PathData
+}
+
+pub fn Property.is_color(p: Property) -> bool { p is .FillColor | .StrokeColor }
+
+@derive(Copy, Eq, Show)
+pub enum Value {
+    Number { value: f64 }
+    Color { value: Rgba }
+    /// Index into the track's `paths`.
+    Path { index: u64 }
+}
+
+/// How a keyframe moves towards the next one.
+@derive(Copy, Eq, Show)
+pub enum Ease {
+    Linear
+    Hold
+    CubicBezier { x1: f64, y1: f64, x2: f64, y2: f64 }
+    Spring { stiffness: f64, damping: f64 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Keyframe { pub t: f64, pub value: Value, pub ease: Ease }
+
+@derive(Eq, Show)
+pub struct Track {
+    pub node: u64
+    pub property: Property
+    pub keys: Vec<Keyframe>
+    /// One for each keyframe when the track is of `PathData`, otherwise none.
+    pub paths: Vec<PathKey> = []
+}
+
+/// Path data as written, and in the form that can be morphed.
+@derive(Eq, Show)
+pub struct PathKey { pub d: str, pub form: Vec<morph.Loop> }
+
+@derive(Copy, Eq, Show)
+pub enum LoopMode { Once, Loop, PingPong }
+
+@derive(Eq, Show)
+pub struct Timeline {
+    pub id: str
+    pub name: str
+    pub duration_ms: f64
+    pub mode: LoopMode
+    pub tracks: Vec<Track>
+}
+
+@derive(Copy, Eq, Show)
+pub enum InputKind { Bool, Trigger, Number }
+
+/// Bools are 0 or 1.
+@derive(Eq, Show)
+pub struct Input { pub name: str, pub kind: InputKind, pub initial: f64 }
+
+@derive(Eq, Show)
+pub struct State {
+    pub id: str
+    pub name: str
+    /// Without a timeline the state shows the design as drawn.
+    pub timeline: Option<u64>
+    pub speed: f64 = 1.0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Op { Eq, Neq, Gt, Lt, Gte, Lte, Triggered }
+
+@derive(Copy, Eq, Show)
+pub struct Condition { pub input: u64, pub op: Op, pub value: f64 = 0.0 }
+
+@derive(Eq, Show)
+pub struct Transition {
+    /// `.None` is `"*"`: any state but `to`.
+    pub from: Option<u64>
+    pub to: u64
+    pub conditions: Vec<Condition>
+    pub blend_ms: f64 = 0.0
+    /// Fraction of the source timeline that must have played; above 1 counts further rounds.
+    pub exit_time: Option<f64> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum PointerEvent { Enter, Leave, Down, Up }
+
+@derive(Copy, Eq, Show)
+pub enum Action {
+    SetBool { input: u64, value: bool }
+    SetNumber { input: u64, value: f64 }
+    FireTrigger { input: u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Listener {
+    /// `.None` is the whole artboard.
+    pub target: Option<u64>
+    pub event: PointerEvent
+    pub action: Action
+}
+
+@derive(Eq, Show)
+pub struct StateMachine {
+    pub inputs: Vec<Input>
+    pub initial: u64
+    pub states: Vec<State>
+    pub transitions: Vec<Transition>
+    pub listeners: Vec<Listener>
+}
+
+/// A drawing with timelines of its own, for instances to show.
+@derive(Eq, Show)
+pub struct Component {
+    pub id: str
+    pub name: str
+    /// The size it was designed at. Drawing outside it is allowed.
+    pub width: f64
+    pub height: f64
+    pub nodes: Vec<Node>
+    pub timelines: Vec<Timeline>
+}
+
+@derive(Eq, Show)
+pub struct Document {
+    pub name: str
+    pub width: f64
+    pub height: f64
+    pub background: Option<Rgba> = .None
+    /// Each may hold instances of those before it, so none can hold itself.
+    pub components: Vec<Component> = []
+    pub nodes: Vec<Node>
+    pub timelines: Vec<Timeline> = []
+    pub machine: Option<StateMachine> = .None
+}
+
+/// Groups may nest this deep. Both readers refuse deeper files, so drawing can recurse.
+pub const MAX_DEPTH: u64 = 48
+/// Components may hold components this deep.
+pub const MAX_NESTING: u64 = 8
+/// Nodes drawn in all, with those of every instance. A few small components can multiply into millions.
+pub const MAX_DRAWN: u64 = 20_000
+
+pub fn Document.node_index(d: Document, id: str) -> Option<u64> { d.nodes.view_of().find_index { n => n.id == id } }
+
+/// Without the white space around it.
+pub fn trimmed(s: [u8]) -> [u8] from { s } {
+    let from: u64 = 0
+    let to = s.len()
+    while from < to && s[from] <= ' ' { from += 1 }
+    while to > from && s[to - 1] <= ' ' { to -= 1 }
+    s[from..to]
+}

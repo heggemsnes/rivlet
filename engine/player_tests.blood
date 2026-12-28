@@ -1,0 +1,267 @@
+namespace rivlet
+
+/// A box that slides 100 px while hovered, and jumps on a trigger.
+priv fn slider(transitions: str) -> Player fails { format.Invalid, path.Malformed } {
+    let text = r##"{ "version": 1, "artboard": { "width": 200, "height": 100 },
+      "nodes": [ { "id": "box", "type": "rect", "x": 10, "y": 10, "w": 20, "h": 20, "fill": "#ff0000",
+        "stroke": { "color": "#000000", "width": 2 } } ],
+      "timelines": [
+        { "id": "rest", "durationMs": 100, "tracks": [] },
+        { "id": "slide", "durationMs": 1000, "tracks": [
+          { "nodeId": "box", "property": "x", "keyframes": [ { "t": 0, "value": 0 }, { "t": 1000, "value": 100 } ] },
+          { "nodeId": "box", "property": "fillColor", "keyframes": [ { "t": 0, "value": "#0000ff" } ] } ] },
+        { "id": "spin", "durationMs": 400, "loop": "loop", "tracks": [
+          { "nodeId": "box", "property": "rotation", "keyframes": [ { "t": 0, "value": 0 }, { "t": 400, "value": 360 } ] } ] },
+        { "id": "sway", "durationMs": 400, "loop": "pingpong", "tracks": [
+          { "nodeId": "box", "property": "y", "keyframes": [ { "t": 0, "value": 0 }, { "t": 400, "value": 40 } ] } ] } ],
+      "stateMachine": {
+        "inputs": [ { "name": "hover", "type": "bool" }, { "name": "tap", "type": "trigger" }, { "name": "level", "type": "number" } ],
+        "initialState": "idle",
+        "states": [ { "id": "idle", "timelineId": "rest" }, { "id": "hover", "timelineId": "slide" },
+          { "id": "spin", "timelineId": "spin" }, { "id": "sway", "timelineId": "sway", "speed": 2 } ],
+        "transitions": [TRANSITIONS],
+        "listeners": [
+          { "event": "pointerEnter", "action": { "setBool": { "input": "hover", "value": true } } },
+          { "event": "pointerLeave", "action": { "setBool": { "input": "hover", "value": false } } },
+          { "targetNodeId": "box", "event": "pointerDown", "action": { "fireTrigger": { "input": "tap" } } },
+          { "targetNodeId": "box", "event": "pointerEnter", "action": { "setNumber": { "input": "level", "value": 7 } } } ] } }"##
+    Player.new(format.parse(text.replace("TRANSITIONS", transitions))?)?
+}
+
+const HOVER: str = r##"
+    { "from": "idle", "to": "hover", "conditions": [ { "input": "hover", "op": "eq", "value": true } ], "blendMs": 200 },
+    { "from": "hover", "to": "idle", "conditions": [ { "input": "hover", "op": "eq", "value": false } ], "blendMs": 200 }"##
+
+test "a bool input moves between states and the pose blends over" {
+    let p = slider(HOVER)?
+    assert !p.step(16.0) && p.state_id() == "idle"
+    assert p.set_bool("hover", true)
+    // The transition fires in this step, and the picture has not moved yet.
+    assert p.step(16.0) && p.state_id() == "hover"
+    assert p.props(0).x == 0.0 && p.props(0).fill == color.unpack(0xff0000ff)
+    assert p.step(100.0)
+    // Halfway: half of 10 px, and red and blue mixed.
+    assert close(p.props(0).x, 5.0) && p.props(0).fill == color.unpack(0x800080ff)
+    p.step(100.0)
+    assert close(p.props(0).x, 20.0) && p.props(0).fill == color.unpack(0x0000ffff)
+    // One long step is limited, and the end of a "once" timeline is rest.
+    assert !p.step(5000.0) && close(p.props(0).x, 100.0)
+}
+
+test "interrupting a blend never makes the picture jump" {
+    let p = slider(HOVER)?
+    p.set_bool("hover", true)
+    let hovered = true
+    let last = p.props(0)
+    // Changes its mind every seven frames, always in the middle of a 200 ms blend.
+    for frame in 0..240 {
+        if frame % 7 == 0 {
+            hovered = !hovered
+            p.set_bool("hover", hovered)
+        }
+        p.step(1000.0 / 60.0)
+        let now = p.props(0)
+        assert std.f64.abs(now.x - last.x) < 14.0
+        assert std.f64.abs(now.fill.r.to_f64() - last.fill.r.to_f64()) < 40.0
+        last = now
+    }
+    p.set_bool("hover", false)
+    for _ in 0..20 { p.step(1000.0 / 60.0) }
+    assert p.props(0).x == 0.0 && p.props(0).fill == color.unpack(0xff0000ff) && !p.is_moving()
+}
+
+test "a transition uses up its trigger" {
+    let p = slider(r##"{ "from": "idle", "to": "hover", "conditions": [ { "input": "tap", "op": "triggered" } ] },
+        { "from": "hover", "to": "spin", "conditions": [ { "input": "tap", "op": "triggered" } ] }"##)?
+    assert p.fire("tap")
+    p.step(0.0)
+    // Otherwise one tap would run through both transitions.
+    assert p.state_id() == "hover" && p.input_value("tap") == .Some(0.0)
+    p.step(16.0)
+    assert p.state_id() == "hover"
+    p.fire("tap")
+    p.step(16.0)
+    assert p.state_id() == "spin"
+}
+
+test "a trigger nobody waits for is gone after one step" {
+    let p = slider(r##"{ "from": "hover", "to": "spin", "conditions": [ { "input": "tap", "op": "triggered" } ] },
+        { "from": "idle", "to": "hover", "conditions": [ { "input": "hover", "op": "eq" } ] }"##)?
+    p.fire("tap")
+    p.step(16.0)
+    p.set_bool("hover", true)
+    p.step(16.0)
+    p.step(16.0)
+    assert p.state_id() == "hover"
+}
+
+test "exit time waits, and does not depend on the frame rate" {
+    let chain = r##"{ "from": "idle", "to": "spin", "conditions": [ { "input": "tap", "op": "triggered" } ] },
+        { "from": "spin", "to": "idle", "exitTime": 1.5 }"##
+    let p = slider(chain)?
+    p.fire("tap")
+    p.step(0.0)
+    // One and a half rounds of 400 ms.
+    p.step(599.0)
+    assert p.state_id() == "spin" && p.is_moving() && close(p.props(0).rotation, 179.1)
+    p.step(2.0)
+    assert p.state_id() == "idle" && p.props(0).rotation == 0.0
+    // The new state has had the millisecond that was left over.
+    assert p.state_json().contains("\"clock\":1")
+    // A finished timeline still asks for frames while a transition waits for its exit time.
+    let waiting = slider(r##"{ "from": "idle", "to": "hover", "exitTime": 3 }"##)?
+    assert waiting.step(250.0) && waiting.state_id() == "idle"
+    waiting.step(51.0)
+    assert waiting.state_id() == "hover" && close(waiting.props(0).x, 0.1)
+}
+
+test "any-state transitions come last and never restart their own state" {
+    let p = slider(r##"{ "from": "*", "to": "spin", "conditions": [ { "input": "level", "op": "gt", "value": 5 } ] },
+        { "from": "idle", "to": "sway", "conditions": [ { "input": "level", "op": "gte", "value": 5 } ] }"##)?
+    p.set_number("level", 6.0)
+    p.step(0.0)
+    // First the state's own transition, then "*" from there, all in one step.
+    assert p.state_id() == "spin"
+    p.step(100.0)
+    p.step(100.0)
+    assert close(p.props(0).rotation, 180.0)
+}
+
+test "a ring of open transitions ends" {
+    let p = slider(r##"{ "from": "idle", "to": "hover" }, { "from": "hover", "to": "idle" }"##)?
+    p.step(16.0)
+    assert p.state_id() == "idle"
+}
+
+test "loops, ping-pong and speed" {
+    let p = slider(r##"{ "from": "idle", "to": "sway", "conditions": [ { "input": "level", "op": "neq", "value": 0 } ] }"##)?
+    p.set_number("level", -1.0)
+    p.step(0.0)
+    // Speed 2: up in 200 ms and back in 200 ms.
+    for (dt, y) in [(100.0f64, 20.0f64), (100.0, 40.0), (50.0, 30.0), (150.0, 0.0), (100.0, 20.0)] {
+        assert p.step(dt)
+        assert close(p.props(0).y, y)
+    }
+}
+
+test "wrong names and wrong kinds change nothing" {
+    let p = slider(HOVER)?
+    assert !p.set_bool("nope", true) && !p.set_bool("level", true) && !p.fire("hover")
+    assert !p.set_number("hover", 1.0) && !p.set_number("level", std.f64.NAN)
+    p.step(std.f64.NAN)
+    p.step(-50.0)
+    assert p.state_id() == "idle" && p.state_json().contains("\"clock\":0")
+}
+
+test "the pointer reaches the artboard and the shapes" {
+    let p = slider(HOVER)?
+    p.pointer(.Move, Point { x: 150.0, y: 50.0 })
+    assert p.input_value("hover") == .Some(1.0) && p.input_value("level") == .Some(0.0)
+    p.pointer(.Down, Point { x: 150.0, y: 50.0 })
+    assert p.input_value("tap") == .Some(0.0)
+    p.pointer(.Move, Point { x: 20.0, y: 20.0 })
+    assert p.input_value("level") == .Some(7.0)
+    p.pointer(.Down, Point { x: 20.0, y: 20.0 })
+    assert p.input_value("tap") == .Some(1.0)
+    p.pointer(.Leave, Point { x: 20.0, y: 20.0 })
+    assert p.input_value("hover") == .Some(0.0)
+    // The shape is found where it is now, not where it was drawn.
+    p.set_bool("hover", true)
+    p.step(0.0)
+    p.step(1000.0)
+    p.pointer(.Down, Point { x: 20.0, y: 20.0 })
+    assert p.input_value("tap") == .Some(0.0)
+    p.pointer(.Down, Point { x: 120.0, y: 20.0 })
+    assert p.input_value("tap") == .Some(1.0)
+}
+
+test "a document without a state machine plays its first timeline" {
+    let p = Player.new(format.parse(r##"{ "version": 1, "artboard": { "width": 1, "height": 1 },
+        "nodes": [ { "id": "a", "type": "circle", "r": 1, "fill": "red" } ],
+        "timelines": [ { "id": "t", "durationMs": 100, "loop": "loop", "tracks": [
+          { "nodeId": "a", "property": "x", "keyframes": [ { "t": 0, "value": 0 }, { "t": 100, "value": 10 } ] } ] } ] }"##)?)?
+    assert p.step(50.0) && close(p.props(0).x, 5.0)
+    let still = Player.new(format.parse("{\"version\":1,\"artboard\":{\"width\":1,\"height\":1},\"nodes\":[]}")?)?
+    assert !still.step(16.0)
+    assert still.render().len() == rv2d.HEADER_WORDS * 4
+}
+
+/// A square that morphs while hovered, and two instances of a dot that slides on its own.
+const NESTED: str = r##"{ "version": 1, "artboard": { "width": 100, "height": 100 },
+  "components": [ { "id": "dot", "width": 10, "height": 10,
+    "nodes": [ { "id": "c", "type": "circle", "r": 2, "fill": { "type": "radialGradient", "cx": 0, "cy": 0, "r": 2, "stops": [ { "offset": 0, "color": "red" } ] } } ],
+    "timelines": [ { "id": "slide", "durationMs": 1000, "loop": "loop", "tracks": [
+      { "nodeId": "c", "property": "x", "keyframes": [ { "t": 0, "value": 0 }, { "t": 1000, "value": 40 } ] } ] } ] } ],
+  "nodes": [ { "id": "shape", "type": "path", "d": "M0 0H10V10H0Z", "fill": "red" },
+    { "id": "a", "type": "instance", "componentId": "dot", "opacity": 0, "transform": { "y": 50 } },
+    { "id": "b", "type": "instance", "componentId": "dot", "timeOffsetMs": 500, "speed": 2, "opacity": 0, "transform": { "y": 80 } } ],
+  "timelines": [ { "id": "grow", "durationMs": 400, "tracks": [
+      { "nodeId": "shape", "property": "d", "keyframes": [ { "t": 0, "value": "M0 0H10V10H0Z" }, { "t": 400, "value": "M0 0H50V50H25H0Z" } ] },
+      { "nodeId": "a", "property": "opacity", "keyframes": [ { "t": 0, "value": 1 } ] },
+      { "nodeId": "b", "property": "opacity", "keyframes": [ { "t": 0, "value": 1 } ] } ] } ],
+  "stateMachine": { "inputs": [ { "name": "on", "type": "bool" } ], "initialState": "idle",
+    "states": [ { "id": "idle" }, { "id": "grow", "timelineId": "grow" } ],
+    "transitions": [ { "from": "idle", "to": "grow", "conditions": [ { "input": "on", "op": "eq", "value": true } ], "blendMs": 100 },
+      { "from": "grow", "to": "idle", "conditions": [ { "input": "on", "op": "eq", "value": false } ], "blendMs": 100 } ] } }"##
+
+priv fn nested() -> Player fails { format.Invalid, path.Malformed } { Player.new(format.parse(NESTED)?)? }
+
+/// How far the morphing square reaches to the right.
+priv fn reach(p: Player) -> f64 { if p.scene.outlines[0].bounds is .Some(b) { b.x1 } else { -1.0 } }
+
+test "a path morphs with its timeline and blends between states" {
+    let p = nested()?
+    p.step(0.0)
+    let idle: Vec<u8> = [b for b in p.render()]
+    p.set_bool("on", true)
+    p.step(0.0)
+    assert close(reach(p), 10.0)
+    // Halfway in the blend, from the square at rest to a quarter of... an eighth of the way.
+    p.step(50.0)
+    assert close(reach(p), 10.0 + 40.0 / 8.0 / 2.0)
+    p.step(150.0)
+    assert close(reach(p), 30.0)
+    p.step(400.0)
+    assert close(reach(p), 50.0)
+    // Back again: no jump, then half, then exactly the first frame.
+    p.set_bool("on", false)
+    p.step(0.0)
+    assert close(reach(p), 50.0)
+    p.step(50.0)
+    assert close(reach(p), 30.0)
+    assert !p.step(60.0) && p.render() == idle
+}
+
+/// Where the dot is inside instance number `i`.
+priv fn inner(p: Player, i: u64) -> f64 { p.scene.nested[i].scene.pose[0].x }
+
+test "instances keep their own time" {
+    let p = nested()?
+    p.step(100.0)
+    assert close(inner(p, 0), 4.0) && close(inner(p, 1), 28.0)
+    // They are hidden, so the document is at rest although they are loops.
+    assert !p.is_moving()
+    p.set_bool("on", true)
+    for _ in 0..10 { p.step(100.0) }
+    // The parent is done, and has changed state on the way. The loops go on.
+    assert p.is_moving() && close(inner(p, 0), 4.0) && close(inner(p, 1), 28.0)
+    // The same as when scrubbing to that time.
+    let still = nested()?
+    still.scrub(0, 1100.0)
+    assert close(inner(still, 0), 4.0) && close(inner(still, 1), 28.0) && still.render() == p.render()
+    assert still.pick(Point { x: 5.0, y: 50.0 }) == .Some(1) && still.pick(Point { x: 28.0, y: 80.0 }) == .Some(2)
+    assert scene.hits(still.doc, still.scene, 2, Point { x: 28.0, y: 81.0 }) && !scene.hits(still.doc, still.scene, 2, Point { x: 20.0, y: 81.0 })
+    assert scene.box_of(still.doc, still.scene, 1, Matrix {}) == .Some(path.Bounds { x0: 2.0, y0: -2.0, x1: 6.0, y1: 2.0 })
+}
+
+test "every instance has gradient ids of its own" {
+    let p = nested()?
+    p.scrub(0, 0.0)
+    let b = p.render()
+    let ids: Vec<u8> = []
+    for i in 0..b.len() / 4 - 1 {
+        if b[4 * i] == rv2d.RADIAL_GRADIENT.to_u8() && b[4 * i + 1] == 0 && b[4 * i + 3] == 0 && b[4 * i + 7] == 0 && b[4 * i + 5] == 0 { ids.push(b[4 * i + 4]) }
+    }
+    // Three nodes in the document, then one in each instance; two ids for each node.
+    assert ids == [6, 8]
+}

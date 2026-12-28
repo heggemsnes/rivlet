@@ -1,0 +1,106 @@
+/// Turning one path into another. A path is a list of loops, and a loop a chain of cubics. Two
+/// loops of the same length are mixed point by point; the shorter is first cut into as many pieces
+/// as the longer, which changes its points but not its shape.
+namespace rivlet.morph
+
+/// One subpath: where it starts, then two control points and an end for each cubic.
+@derive(Eq, Show)
+pub struct Loop { pub closed: bool, pub points: Vec<rivlet.Point> }
+
+/// `segs` with every piece written as a cubic, and the way back of a closed loop written out.
+pub fn form(segs: [rivlet.path.Segment]) -> Vec<Loop> {
+    let out: Vec<Loop> = []
+    let pen = rivlet.Point { x: 0.0, y: 0.0 }
+    let start = pen
+    let open = false
+    for s in segs {
+        if s is .Move(to) {
+            pen = to
+            start = to
+            open = false
+            continue
+        }
+        if !open {
+            // Also after a close, where drawing goes on from the start of the loop.
+            out.push(Loop { closed: false, points: [pen] })
+            open = true
+        }
+        let last = out.len() - 1
+        let (c1, c2, to) = match s {
+            .Cubic { c1, c2, to } => (c1, c2, to),
+            .Quad { c, to } => {
+                let (c1, c2) = rivlet.path.elevate(pen, c, to)
+                (c1, c2, to)
+            }
+            .Line(to) => (pen.towards(to, 1.0 / 3.0), pen.towards(to, 2.0 / 3.0), to),
+            .Move(_) | .Close => {
+                out[last].closed = true
+                open = false
+                if rivlet.length(pen.x - start.x, pen.y - start.y) < 1e-9 { continue }
+                (pen.towards(start, 1.0 / 3.0), pen.towards(start, 2.0 / 3.0), start)
+            }
+        }
+        for p in [c1, c2, to] { out[last].points.push(p) }
+        pen = if open { to } else { start }
+    }
+    out
+}
+
+pub fn segments(form: [Loop]) -> Vec<rivlet.path.Segment> {
+    let out: Vec<rivlet.path.Segment> = []
+    for l in form {
+        out.push(.Move(l.points[0]))
+        for i in 0..l.cubics() { out.push(.Cubic { c1: l.points[3 * i + 1], c2: l.points[3 * i + 2], to: l.points[3 * i + 3] }) }
+        if l.closed { out.push(.Close) }
+    }
+    out
+}
+
+pub fn Loop.cubics(l: Loop) -> u64 { (l.points.len() - 1) / 3 }
+
+/// Part `t` of the way from `a` to `b`, or past it. Forms with different numbers of loops have
+/// nothing in common to move, so there `a` stays until `b` takes over.
+pub fn mix(a: [Loop], b: [Loop], t: f64) -> Vec<Loop> {
+    if t == 0.0 || (a.len() != b.len() && t < 1.0) { return [l.clone() for l in a] }
+    if t == 1.0 || a.len() != b.len() { return [l.clone() for l in b] }
+    let out: Vec<Loop> = []
+    for i in 0..a.len() {
+        let n = std.num.max(a[i].cubics(), b[i].cubics())
+        let from = a[i].cut_into(n)
+        let to = b[i].cut_into(n)
+        out.push(Loop {
+            closed: a[i].closed && b[i].closed,
+            points: [from[k].towards(to[k], t) for k in 0..from.len()],
+        })
+    }
+    out
+}
+
+/// The points of the same curve in `n` cubics, which is at least as many as it has. The extra cuts
+/// are spread evenly along the loop.
+priv fn Loop.cut_into(l: Loop, n: u64) -> Vec<rivlet.Point> {
+    let have = l.cubics()
+    if have == n { return l.points.clone() }
+    let out: Vec<rivlet.Point> = [l.points[0]]
+    if have == 0 {
+        // A single point: `n` cubics that go nowhere.
+        for _ in 0..3 * n { out.push(l.points[0]) }
+        return out
+    }
+    for i in 0..have {
+        let pieces = (i + 1) * n / have - i * n / have
+        let (p0, p1, p2, p3) = (l.points[3 * i], l.points[3 * i + 1], l.points[3 * i + 2], l.points[3 * i + 3])
+        // De Casteljau: cut off the first of the pieces that are left, and go on with the rest.
+        for left in 0..pieces {
+            let t = 1.0 / (pieces - left).to_f64()
+            let (a, b, c) = (p0.towards(p1, t), p1.towards(p2, t), p2.towards(p3, t))
+            let (ab, bc) = (a.towards(b, t), b.towards(c, t))
+            let middle = ab.towards(bc, t)
+            for p in [a, ab, middle] { out.push(p) }
+            p0 = middle
+            p1 = bc
+            p2 = c
+        }
+    }
+    out
+}

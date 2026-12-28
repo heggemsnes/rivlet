@@ -1,0 +1,285 @@
+/// Plays a document: inputs, state machine, pose blending and pointer listeners.
+namespace rivlet
+
+/// On its way from the pose shown when a transition fired.
+@derive(Copy, Eq, Show)
+priv struct Blend { from_state: u64, elapsed: f64, duration: f64 }
+
+pub struct Player {
+    pub doc: Document
+    priv machine: StateMachine
+    priv scene: scene.Scene
+    /// By input index. Bools are 0 or 1, and a fired trigger is 1.
+    priv inputs: Vec<f64>
+    priv state: u64
+    /// Milliseconds of timeline played in this state, not wrapped by loops.
+    priv clock: f64
+    priv clock_before: f64
+    /// Milliseconds since the start, which is the time that instances go by. States come and go
+    /// without disturbing them.
+    priv age: f64
+    priv blend: Option<Blend>
+    /// By listener: whether the pointer was over its target.
+    priv over: Vec<bool>
+    priv encoder: rv2d.Encoder
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pointer { Move, Leave, Down, Up }
+
+/// Longest step, ms. After a longer pause the animation goes on from where it was.
+const MAX_STEP_MS: f64 = 1000.0
+
+pub fn Player.new(move doc: Document) -> Player fails { path.Malformed } {
+    let machine = if doc.machine is .Some(m) { m.clone() } else { only_state(doc) }
+    let p = Player {
+        scene: scene.Scene.of(doc)?,
+        inputs: [i.initial for i in machine.inputs],
+        state: machine.initial,
+        clock: 0.0,
+        clock_before: 0.0,
+        age: 0.0,
+        blend: .None,
+        over: Vec.filled(machine.listeners.len(), false),
+        encoder: rv2d.Encoder.new(),
+        machine,
+        doc,
+    }
+    p.pose()
+    p
+}
+
+/// A document without a state machine plays its first timeline.
+priv fn only_state(doc: Document) -> StateMachine {
+    let timeline: Option<u64> = if doc.timelines.is_empty() { .None } else { .Some(0) }
+    StateMachine {
+        inputs: [],
+        initial: 0,
+        states: [State { id: "default", name: "default", timeline }],
+        transitions: [],
+        listeners: [],
+    }
+}
+
+priv fn Player.input(p: Player, name: str, kind: InputKind) -> Option<u64> {
+    p.machine.inputs.view_of().find_index { i => i.name == name && i.kind == kind }
+}
+
+/// The setters answer whether there is such an input of that kind.
+pub fn Player.set_bool(mut p: Player, name: str, value: bool) -> bool {
+    let .Some(i) = p.input(name, .Bool) else { return false }
+    p.inputs[i] = if value { 1.0 } else { 0.0 }
+    true
+}
+
+pub fn Player.set_number(mut p: Player, name: str, value: f64) -> bool {
+    let .Some(i) = p.input(name, .Number) else { return false }
+    if !value.is_finite() { return false }
+    p.inputs[i] = value
+    true
+}
+
+/// The trigger is up until a transition uses it or the next `step` is over, whichever is first.
+pub fn Player.fire(mut p: Player, name: str) -> bool {
+    let .Some(i) = p.input(name, .Trigger) else { return false }
+    p.inputs[i] = 1.0
+    true
+}
+
+pub fn Player.input_value(p: Player, name: str) -> Option<f64> {
+    let .Some(i) = p.machine.inputs.view_of().find_index({ i => i.name == name }) else { return .None }
+    .Some(p.inputs[i])
+}
+
+pub fn Player.input_name(p: Player, index: u64) -> view str { p.machine.inputs[index].name }
+
+pub fn Player.has_listeners(p: Player) -> bool { !p.machine.listeners.is_empty() }
+
+/// Tells the listeners where the pointer is, in artboard coordinates.
+pub fn Player.pointer(mut p: Player, what: Pointer, at: Point) {
+    for i in 0..p.machine.listeners.len() {
+        let l = p.machine.listeners[i]
+        let on_board = at.x >= 0.0 && at.y >= 0.0 && at.x <= p.doc.width && at.y <= p.doc.height
+        let over = !(what is .Leave) && (if l.target is .Some(n) { scene.hits(p.doc, p.scene, n, at) } else { on_board })
+        let was = p.over[i]
+        p.over[i] = over
+        let fires = match l.event {
+            .Enter => over && !was,
+            .Leave => was && !over,
+            .Down => over && what is .Down,
+            .Up => over && what is .Up,
+        }
+        if !fires { continue }
+        match l.action {
+            .SetBool { input, value } => p.inputs[input] = if value { 1.0 } else { 0.0 },
+            .SetNumber { input, value } => p.inputs[input] = value,
+            .FireTrigger(input) => p.inputs[input] = 1.0,
+        }
+    }
+}
+
+/// Advances by `dt_ms`, follows the transitions that are ready, and works out the new pose. Answers
+/// whether anything will still move by itself; if not, the host can rest until an input changes.
+pub fn Player.step(mut p: Player, dt_ms: f64) -> bool {
+    // Written so that NaN counts as no time.
+    let dt = if dt_ms > 0.0 { std.f64.min(dt_ms, MAX_STEP_MS) } else { 0.0 }
+    p.age += dt
+    p.clock_before = p.clock
+    p.clock += dt * p.machine.states[p.state].speed
+    if p.blend is .Some(b) {
+        let elapsed = b.elapsed + dt
+        p.blend = if elapsed < b.duration { .Some(Blend { elapsed, ..b }) } else { .None }
+    }
+    p.pose()
+    // Each state at most once, so transitions in a ring cannot hang the page.
+    for _ in 0..p.machine.states.len() {
+        let .Some(t) = p.ready() else { break }
+        p.follow(t)
+    }
+    for i in 0..p.inputs.len() {
+        if p.machine.inputs[i].kind is .Trigger { p.inputs[i] = 0.0 }
+    }
+    p.is_moving()
+}
+
+/// The first transition that may fire: the state's own before `"*"`, each in file order.
+priv fn Player.ready(p: Player) -> Option<u64> {
+    let any: Option<u64> = .None
+    for i in 0..p.machine.transitions.len() {
+        let t = p.machine.transitions[i]
+        let applies = if t.from is .Some(s) { s == p.state } else { any.is_none() && t.to != p.state }
+        if !applies || p.clock < p.exit_clock(t) { continue }
+        if !t.conditions.view_of().all({ c => c.holds(p.inputs[c.input]) }) { continue }
+        if t.from.is_some() { return .Some(i) }
+        any = .Some(i)
+    }
+    any
+}
+
+priv fn Condition.holds(c: Condition, v: f64) -> bool {
+    match c.op {
+        .Eq => v == c.value,
+        .Neq => v != c.value,
+        .Gt => v > c.value,
+        .Lt => v < c.value,
+        .Gte => v >= c.value,
+        .Lte => v <= c.value,
+        .Triggered => v != 0.0,
+    }
+}
+
+/// The clock in the current state from which `t` may fire.
+priv fn Player.exit_clock(p: Player, t: Transition) -> f64 {
+    let .Some(exit) = t.exit_time else { return 0.0 }
+    exit * p.duration(p.state)
+}
+
+priv fn Player.duration(p: Player, state: u64) -> f64 {
+    if p.machine.states[state].timeline is .Some(t) { p.doc.timelines[t].duration_ms } else { 0.0 }
+}
+
+priv fn Player.follow(mut p: Player, transition: u64) {
+    let (to, blend_ms, exit, waited) = {
+        let t = p.machine.transitions[transition]
+        (t.to, t.blend_ms, p.exit_clock(t), t.exit_time.is_some())
+    }
+    for i in 0..p.machine.transitions[transition].conditions.len() {
+        let c = p.machine.transitions[transition].conditions[i]
+        if c.op is .Triggered { p.inputs[c.input] = 0.0 }
+    }
+    // If the exit time was passed within this step, the new state has already begun. Without this,
+    // the frame rate would decide how long a chain of states takes.
+    let late = if waited && p.clock_before < exit { (p.clock - exit) / p.machine.states[p.state].speed } else { 0.0 }
+    p.scene.remember()
+    p.blend = if blend_ms > late { .Some(Blend { from_state: p.state, elapsed: late, duration: blend_ms }) } else { .None }
+    p.state = to
+    p.clock = late * p.machine.states[to].speed
+    p.clock_before = 0.0
+    p.pose()
+}
+
+/// Where in the timeline the clock is, after looping.
+pub fn Timeline.local_time(t: Timeline, clock: f64) -> f64 {
+    match t.mode {
+        .Once => std.f64.min(clock, t.duration_ms),
+        .Loop => wrap(clock, t.duration_ms),
+        .PingPong => {
+            let round = wrap(clock, 2.0 * t.duration_ms)
+            if round > t.duration_ms { 2.0 * t.duration_ms - round } else { round }
+        }
+    }
+}
+
+/// Whether the picture still changes after `clock`.
+pub fn Timeline.is_moving(t: Timeline, clock: f64) -> bool {
+    !(t.mode is .Once && clock >= t.duration_ms) && t.tracks.view_of().any({ k => k.keys.len() > 1 })
+}
+
+priv fn Player.pose(mut p: Player) {
+    if p.machine.states[p.state].timeline is .Some(index) {
+        p.scene.show(p.doc.timelines[index].tracks, p.doc.timelines[index].local_time(p.clock))
+    } else {
+        p.scene.show([], 0.0)
+    }
+    if p.blend is .Some(b) {
+        let part = b.elapsed / b.duration
+        // Smoothstep: sets off and lands gently.
+        p.scene.blend(part * part * (3.0 - 2.0 * part))
+    }
+    p.scene.settle(p.doc.components, p.age)
+}
+
+pub fn Player.is_moving(p: Player) -> bool {
+    if p.blend.is_some() { return true }
+    if p.machine.states[p.state].timeline is .Some(index) && p.doc.timelines[index].is_moving(p.clock) { return true }
+    if p.scene.is_moving(p.doc.components, p.doc.nodes, p.age) { return true }
+    // A wait for an exit time also needs frames, even when the picture stands still.
+    p.machine.transitions.view_of().any { t =>
+        (if t.from is .Some(s) { s == p.state } else { t.to != p.state }) && p.clock < p.exit_clock(t)
+    }
+}
+
+/// Encodes the current pose as `RV2D` commands and lends them until the next call.
+pub fn Player.render(mut p: Player) -> [u8] {
+    p.encoder.frame(p.doc, p.scene)
+    p.encoder.bytes.view_of()
+}
+
+pub fn Player.commands(p: Player) -> [u8] { p.encoder.bytes.view_of() }
+pub fn Player.state_index(p: Player) -> u64 { p.state }
+pub fn Player.state_id(p: Player) -> view str { p.machine.states[p.state].id }
+/// The state that the pose is on its way from, and how far it has come in 0..1.
+pub fn Player.blending(p: Player) -> Option<(view str, f64)> {
+    let .Some(b) = p.blend else { return .None }
+    .Some((p.machine.states[b.from_state].id, b.elapsed / b.duration))
+}
+pub fn Player.props(p: Player, node: u64) -> scene.Props { p.scene.pose[node] }
+
+/// Where the machine is, for inspectors:
+/// `{"state","name","timeline","clock","moving","blend":{"from","progress"}|null,"inputs":{..}}`.
+pub fn Player.state_json(p: Player) -> str {
+    let w = json.Writer.new()
+    let s = p.machine.states[p.state]
+    w.open('{')
+    w.field_text("state", s.id)
+    w.field_text("name", s.name)
+    w.key("timeline")
+    if s.timeline is .Some(t) { w.text(p.doc.timelines[t].id) } else { w.word("null") }
+    w.field_number("clock", p.clock)
+    w.field_flag("moving", p.is_moving())
+    w.key("blend")
+    if p.blend is .Some(b) {
+        w.open('{')
+        w.field_text("from", p.machine.states[b.from_state].id)
+        w.field_number("progress", b.elapsed / b.duration)
+        w.close('}')
+    } else {
+        w.word("null")
+    }
+    w.key("inputs")
+    w.open('{')
+    for i in 0..p.inputs.len() { format.write_typed(mut w, p.machine.inputs[i].name, p.machine.inputs[i], p.inputs[i]) }
+    w.close('}')
+    w.close('}')
+    w.finish()
+}

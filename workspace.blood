@@ -1,0 +1,5 @@
+/// Rivlet: an open, interactive vector animation format and engine.
+Workspace {
+    toolchain: "0.0.25"
+    members: ["engine", "render", "wasm"]
+}

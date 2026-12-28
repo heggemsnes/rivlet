@@ -1,0 +1,88 @@
+/// What an editor asks of a player: any timeline at any time, and where every node is. Only
+/// `wasm/editor.blood` calls this, so none of it ends up in the player module.
+namespace rivlet
+
+/// Shows timeline `index` as it is at `time_ms`, whatever the state machine is doing. Without such a
+/// timeline it shows the design as drawn. Instances are as they are `time_ms` after the start. The
+/// machine is left alone: the next `step` poses again.
+pub fn Player.scrub(mut p: Player, index: u64, time_ms: f64) {
+    // Not wrapped, so that the end of a loop can be seen. Written so that NaN is the start.
+    let clock = if time_ms > 0.0 { time_ms } else { 0.0 }
+    if index < p.doc.timelines.len() {
+        p.scene.show(p.doc.timelines[index].tracks, std.f64.min(clock, p.doc.timelines[index].duration_ms))
+    } else {
+        p.scene.show([], 0.0)
+    }
+    p.scene.settle(p.doc.components, clock)
+}
+
+/// The topmost visible node that draws something at `at`, in artboard coordinates.
+pub fn Player.pick(p: Player, at: Point) -> Option<u64> { scene.topmost(p.doc, p.scene, at) }
+
+/// Every visible node in the current pose, in drawing order:
+/// `[{"index","id","opacity","matrix":[a,b,c,d,e,f],"local":[x0,y0,x1,y1]|null,"world":..,"pivot":[x,y]}]`.
+/// `local` is in the node's own coordinates, and the rest is on the artboard. Strokes do not count
+/// towards the boxes. A node is left out when it or a group around it has `visible: false`.
+pub fn Player.bounds_json(p: Player) -> str {
+    let w = json.Writer.new()
+    w.open('[')
+    p.write_bounds(mut w, 0, p.doc.nodes.len(), Matrix {}, 1.0)
+    w.close(']')
+    w.finish()
+}
+
+priv fn Player.write_bounds(p: Player, mut w: json.Writer, first: u64, end: u64, parent: Matrix, alpha: f64) {
+    let i = first
+    while i < end {
+        let n = p.doc.nodes[i]
+        let props = p.scene.pose[i]
+        let from = i
+        i = n.end
+        if !n.visible { continue }
+        let m = parent.times(props.matrix(n.transform))
+        let opacity = alpha * std.f64.clamp(props.opacity, 0.0, 1.0)
+        let pivot = m.apply(Point { x: n.transform.pivot_x, y: n.transform.pivot_y })
+        w.open('{')
+        w.field_number("index", from.to_f64())
+        w.field_text("id", n.id)
+        w.field_number("opacity", opacity)
+        w.key("matrix")
+        write_list(mut w, [m.a, m.b, m.c, m.d, m.e, m.f])
+        write_box(mut w, "local", scene.box_of(p.doc, p.scene, from, Matrix {}))
+        write_box(mut w, "world", scene.box_of(p.doc, p.scene, from, m))
+        w.key("pivot")
+        write_list(mut w, [pivot.x, pivot.y])
+        w.close('}')
+        if n.shape is .Group { p.write_bounds(mut w, from + 1, n.end, m, opacity) }
+    }
+}
+
+priv fn write_list(mut w: json.Writer, numbers: [f64]) {
+    w.open('[')
+    for v in numbers { w.number(v) }
+    w.close(']')
+}
+
+priv fn write_box(mut w: json.Writer, name: str, box: Option<path.Bounds>) {
+    w.key(name)
+    if box is .Some(b) { write_list(mut w, [b.x0, b.y0, b.x1, b.y1]) } else { w.word("null") }
+}
+
+/// What the current pose gives one node, under the names that tracks use. `d` is written out from
+/// the outline as it is now.
+pub fn Player.props_json(p: Player, node: u64) -> str {
+    let w = json.Writer.new()
+    w.open('{')
+    if node < p.scene.pose.len() {
+        let v = p.scene.pose[node]
+        for (name, number) in [
+            ("x", v.x), ("y", v.y), ("rotation", v.rotation), ("scaleX", v.scale_x), ("scaleY", v.scale_y), ("opacity", v.opacity),
+            ("strokeWidth", v.stroke_width), ("trimStart", v.trim_start), ("trimEnd", v.trim_end), ("trimOffset", v.trim_offset),
+        ] { w.field_number(name, number) }
+        w.field_text("fillColor", color.to_hex(v.fill))
+        w.field_text("strokeColor", color.to_hex(v.stroke))
+        if p.doc.nodes[node].shape is .Path(_) { w.field_text("d", path.to_data(p.scene.outlines[node].segs)) }
+    }
+    w.close('}')
+    w.finish()
+}

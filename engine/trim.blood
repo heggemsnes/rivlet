@@ -1,0 +1,184 @@
+/// Trim paths: the part of a path between two fractions of its length. Lengths are integrated along
+/// the curve itself and cuts are de Casteljau splits, so a line that draws itself keeps an even
+/// speed and never leaves the shape.
+namespace rivlet.trim
+
+/// One drawn piece of a path, with where it starts.
+@derive(Copy, Eq, Show)
+priv struct Piece {
+    from: rivlet.Point
+    seg: rivlet.path.Segment
+    length: f64
+    /// Pieces of the same subpath are drawn without lifting the pen.
+    subpath: u64
+}
+
+/// A path measured once, to be trimmed on every frame.
+pub struct Measure {
+    priv pieces: Vec<Piece>
+    pub total: f64
+    /// One closed loop: a window across the seam is one line, not two.
+    priv seamless: bool
+}
+
+pub fn Measure.of(segs: [rivlet.path.Segment]) -> Measure {
+    let pieces: Vec<Piece> = []
+    let total = 0.0
+    let pen = rivlet.Point { x: 0.0, y: 0.0 }
+    let start = pen
+    let subpath: u64 = 0
+    let closed = false
+    for s in segs {
+        let (seg, to) = match s {
+            .Move(to) => {
+                pen = to
+                start = to
+                subpath += 1
+                closed = false
+                continue
+            }
+            .Close => {
+                closed = true
+                (rivlet.path.Segment.Line(start), start)
+            }
+            .Line(to) => (s, to),
+            .Quad { to, .. } => (s, to),
+            .Cubic { to, .. } => (s, to),
+        }
+        let piece = Piece { from: pen, seg, length: 0.0, subpath }
+        piece.length = piece.length_to(1.0)
+        pen = to
+        if piece.length > 0.0 {
+            total += piece.length
+            pieces.push(piece)
+        }
+    }
+    Measure { pieces, total, seamless: closed && subpath == 1 }
+}
+
+/// Speed along the curve: the length of the derivative.
+priv fn Piece.speed(p: Piece, t: f64) -> f64 {
+    let u = 1.0 - t
+    match p.seg {
+        .Quad { c, to } => rivlet.length(
+            2.0 * (u * (c.x - p.from.x) + t * (to.x - c.x)),
+            2.0 * (u * (c.y - p.from.y) + t * (to.y - c.y)),
+        ),
+        .Cubic { c1, c2, to } => {
+            let (a, b, c) = (3.0 * u * u, 6.0 * u * t, 3.0 * t * t)
+            rivlet.length(
+                a * (c1.x - p.from.x) + b * (c2.x - c1.x) + c * (to.x - c2.x),
+                a * (c1.y - p.from.y) + b * (c2.y - c1.y) + c * (to.y - c2.y),
+            )
+        }
+        .Line(to) => rivlet.length(to.x - p.from.x, to.y - p.from.y),
+        .Move(_) | .Close => 0.0,
+    }
+}
+
+/// Nodes and weights of five-point Gauss-Legendre quadrature.
+const GAUSS: [(f64, f64); 5] = [
+    (0.0, 0.568_888_888_888_888_9),
+    (-0.538_469_310_105_683_1, 0.478_628_670_499_366_5), (0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+    (-0.906_179_845_938_664, 0.236_926_885_056_189_1), (0.906_179_845_938_664, 0.236_926_885_056_189_1),
+]
+const PANELS: f64 = 4.0
+
+/// Length of the curve from its start to parameter `t`.
+priv fn Piece.length_to(p: Piece, t: f64) -> f64 {
+    if p.seg is .Line(_) { return p.speed(0.0) * t }
+    let half = t / PANELS / 2.0
+    let sum = 0.0
+    for panel in 0..PANELS.to_u64() {
+        let middle = half * (2.0 * panel.to_f64() + 1.0)
+        for (node, weight) in GAUSS { sum += weight * p.speed(middle + half * node) }
+    }
+    sum * half
+}
+
+/// The parameter where `length` has been covered. Newton's method, held inside a shrinking bracket
+/// because the speed can be zero at a cusp.
+priv fn Piece.param_at(p: Piece, length: f64) -> f64 {
+    if length <= 0.0 { return 0.0 }
+    if length >= p.length { return 1.0 }
+    let t = length / p.length
+    if p.seg is .Line(_) { return t }
+    let lo: f64 = 0.0
+    let hi: f64 = 1.0
+    for _ in 0..16 {
+        let miss = p.length_to(t) - length
+        if std.f64.abs(miss) <= p.length * 1e-7 { break }
+        if miss > 0.0 { hi = t } else { lo = t }
+        let next = t - miss / p.speed(t)
+        // Also catches NaN and infinity from a speed of zero.
+        t = if next > lo && next < hi { next } else { (lo + hi) / 2.0 }
+    }
+    t
+}
+
+priv fn lerp_point(a: rivlet.Point, b: rivlet.Point, t: f64) -> rivlet.Point { a.towards(b, t) }
+
+/// The part from `t0` to `t1`, of the same degree: split at `t1`, keep the left, split that at
+/// `t0 / t1`, keep the right.
+priv fn Piece.cut(p: Piece, t0: f64, t1: f64) -> (rivlet.Point, rivlet.path.Segment) {
+    let inner = if t1 > 0.0 { t0 / t1 } else { 0.0 }
+    match p.seg {
+        .Quad { c, to } => {
+            let left_c = lerp_point(p.from, c, t1)
+            let end = lerp_point(left_c, lerp_point(c, to, t1), t1)
+            let right_c = lerp_point(left_c, end, inner)
+            (lerp_point(lerp_point(p.from, left_c, inner), right_c, inner), .Quad { c: right_c, to: end })
+        }
+        .Cubic { c1, c2, to } => {
+            let a = lerp_point(p.from, c1, t1)
+            let b = lerp_point(c1, c2, t1)
+            let ab = lerp_point(a, b, t1)
+            let end = lerp_point(ab, lerp_point(b, lerp_point(c2, to, t1), t1), t1)
+            // `from, a, ab, end` is the left part; now the right part of that.
+            let d = lerp_point(p.from, a, inner)
+            let e = lerp_point(a, ab, inner)
+            let f = lerp_point(ab, end, inner)
+            let ef = lerp_point(e, f, inner)
+            (lerp_point(lerp_point(d, e, inner), ef, inner), .Cubic { c1: ef, c2: f, to: end })
+        }
+        .Line(to) => (lerp_point(p.from, to, t0), .Line(lerp_point(p.from, to, t1))),
+        .Move(_) | .Close => (p.from, p.seg),
+    }
+}
+
+/// Whether the window shows everything, so that the path can be drawn as it is.
+pub fn is_whole(start: f64, end: f64) -> bool { std.f64.min(start, end) <= 0.0 && std.f64.max(start, end) >= 1.0 }
+
+/// Replaces `out` with the part between `start` and `end`, moved along the path by `offset`; all
+/// three are fractions of the total length. The offset wraps around.
+pub fn Measure.window(m: Measure, start: f64, end: f64, offset: f64, mut out: Vec<rivlet.path.Segment>) {
+    out.clear()
+    let lo = std.f64.clamp(std.f64.min(start, end), 0.0, 1.0)
+    let size = std.f64.clamp(std.f64.max(start, end), 0.0, 1.0) - lo
+    if !(size > 1e-9) || !(m.total > 0.0) || !offset.is_finite() { return }
+    let from = rivlet.wrap(lo + offset, 1.0) * m.total
+    let to = from + size * m.total
+    m.push_window(from, to, false, mut out)
+    // Rounding can put the end a hair past the last point. With a round cap even that would show, as
+    // a dot at the start of the path.
+    if to > m.total * (1.0 + 1e-9) { m.push_window(0.0, to - m.total, m.seamless, mut out) }
+}
+
+priv fn Measure.push_window(m: Measure, from: f64, to: f64, joined: bool, mut out: Vec<rivlet.path.Segment>) {
+    let covered = 0.0
+    // A joined window goes on from where the pen is.
+    let subpath: u64 = if joined { 1 } else { 0 }
+    for p in m.pieces {
+        let begin = covered
+        covered += p.length
+        if covered <= from { continue }
+        if begin >= to { break }
+        let t0 = p.param_at(from - begin)
+        let t1 = p.param_at(to - begin)
+        if t1 <= t0 { continue }
+        let (first, seg) = p.cut(t0, t1)
+        if p.subpath != subpath { out.push(.Move(first)) }
+        subpath = p.subpath
+        out.push(seg)
+    }
+}

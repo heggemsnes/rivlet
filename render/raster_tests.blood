@@ -1,0 +1,143 @@
+/// Draws small documents through the engine and looks at single pixels.
+namespace rivlet_render.raster
+
+/// The nodes, on 20 × 20, as premultiplied pixels at `scale`.
+priv fn drawn(nodes: str, scale: f64) -> Vec<u8> fails { rivlet.format.Invalid, rivlet.path.Malformed, Unreadable } {
+    let text = "{\"version\":1,\"artboard\":{\"width\":20,\"height\":20},\"nodes\":[$nodes]}"
+    let player = rivlet.Player.new(rivlet.format.parse(text)?)?
+    let size = (20.0 * scale).to_u64()
+    let p = Picture.new()
+    p.read(player.render(), size, size)?
+    let pixels: Vec<u8> = Vec.filled<u8>(size * size * 4, 0)
+    p.paint(Ground {}, mut pixels)
+    pixels
+}
+
+/// The pixel at (x, y) of a picture that is `w` wide, as 0xRRGGBBAA.
+priv fn at(pixels: Vec<u8>, w: u64, x: u64, y: u64) -> u32 {
+    let i = (y * w + x) * 4
+    rivlet.color.pack(rivlet.Rgba { r: pixels[i], g: pixels[i + 1], b: pixels[i + 2], a: pixels[i + 3] })
+}
+
+priv fn near(got: u32, wanted: u32, slack: i64) -> bool {
+    let (a, b) = (rivlet.color.unpack(got), rivlet.color.unpack(wanted))
+    for (x, y) in [(a.r, b.r), (a.g, b.g), (a.b, b.b), (a.a, b.a)] {
+        if std.i64.abs(x.to_i64() - y.to_i64()) > slack { return false }
+    }
+    true
+}
+
+test "a rectangle covers its pixels, and part of those at its edge" {
+    let p = drawn(r##"{"id":"a","type":"rect","x":2,"y":3,"w":5.5,"h":4.25,"fill":"#ff8000"}"##, 1.0)?
+    assert at(p, 20, 2, 3) == 0xff8000ff && at(p, 20, 6, 6) == 0xff8000ff
+    assert at(p, 20, 1, 3) == 0 && at(p, 20, 2, 2) == 0 && at(p, 20, 8, 4) == 0
+    assert near(at(p, 20, 7, 4), 0x80400080, 1)
+    assert near(at(p, 20, 4, 7), 0x40200040, 1)
+    // Twice as many pixels, and the same edges are sharp.
+    let large = drawn(r##"{"id":"a","type":"rect","x":2,"y":3,"w":5.5,"h":4,"fill":"#ff8000"}"##, 2.0)?
+    assert at(large, 40, 14, 8) == 0xff8000ff && at(large, 40, 15, 8) == 0
+}
+
+test "both fill rules, and shapes that leave the picture" {
+    let d = "M0 0H20V20H0ZM5 5H15V15H5Z"
+    let whole = drawn(r##"{"id":"a","type":"path","d":"PATH","fill":"#000"}"##.replace("PATH", d), 1.0)?
+    assert at(whole, 20, 10, 10) == 0xff
+    let ring = drawn(r##"{"id":"a","type":"path","d":"PATH","fill":"#000","fillRule":"evenodd"}"##.replace("PATH", d), 1.0)?
+    assert at(ring, 20, 10, 10) == 0 && at(ring, 20, 2, 10) == 0xff
+    let huge = drawn(r##"{"id":"a","type":"rect","x":-1000,"y":-1000,"w":1010,"h":5000,"fill":"#000"}"##, 1.0)?
+    assert at(huge, 20, 0, 0) == 0xff && at(huge, 20, 9, 19) == 0xff && at(huge, 20, 10, 19) == 0
+}
+
+test "a disc has the area of a disc" {
+    let p = drawn(r##"{"id":"a","type":"circle","cx":10,"cy":10,"r":8,"fill":"#000"}"##, 4.0)?
+    let sum: f64 = 0.0
+    for i in 0..p.len() / 4 { sum += p[i * 4 + 3].to_f64() / 255.0 }
+    assert std.f64.abs(sum / 16.0 / (std.f64.PI * 64.0) - 1.0) < 0.002
+}
+
+test "strokes are one shape, with their caps and joins" {
+    // Half see-through, so a piece drawn twice would be darker where the pieces overlap.
+    let bent = drawn(r##"{"id":"a","type":"path","d":"M4 4H16V16","stroke":{"color":"#00000080","width":4,"join":"miter"}}"##, 1.0)?
+    assert at(bent, 20, 8, 4) == 0x80 && at(bent, 20, 15, 4) == 0x80 && at(bent, 20, 16, 10) == 0x80
+    assert at(bent, 20, 17, 2) == 0x80 && at(bent, 20, 3, 4) == 0
+    let cut = drawn(r##"{"id":"a","type":"path","d":"M4 4H16V16","stroke":{"color":"#000","width":4,"join":"bevel"}}"##, 1.0)?
+    assert at(cut, 20, 17, 2) == 0
+    let square = drawn(r##"{"id":"a","type":"path","d":"M6 10H14","stroke":{"color":"#000","width":4,"cap":"square"}}"##, 1.0)?
+    assert at(square, 20, 4, 8) == 0xff && at(square, 20, 15, 11) == 0xff && at(square, 20, 3, 10) == 0
+    let round = drawn(r##"{"id":"a","type":"path","d":"M6 10H14","stroke":{"color":"#000","width":4,"cap":"round"}}"##, 1.0)?
+    assert at(round, 20, 4, 10) & 255 > 200 && at(round, 20, 4, 8) & 255 < 120
+    // The width follows the shape's own scale, also when that is uneven.
+    let wide = drawn(r##"{"id":"a","type":"path","d":"M5 1V9","stroke":{"color":"#000","width":2},"transform":{"scaleX":3}}"##, 1.0)?
+    assert at(wide, 20, 12, 5) == 0xff && at(wide, 20, 17, 5) == 0xff && at(wide, 20, 11, 5) == 0 && at(wide, 20, 18, 5) == 0
+}
+
+test "linear and radial gradients" {
+    let stops = r##""stops":[{"offset":0,"color":"#ff0000"},{"offset":1,"color":"#0000ff"}]"##
+    let line = drawn(r##"{"id":"a","type":"rect","w":20,"h":20,"fill":{"type":"linearGradient","x1":0,"y1":0,"x2":20,"y2":0,STOPS}}"##.replace("STOPS", stops), 1.0)?
+    assert near(at(line, 20, 0, 10), 0xf90006ff, 1) && near(at(line, 20, 10, 3), 0x790086ff, 1) && at(line, 20, 10, 3) == at(line, 20, 10, 17)
+    let ball = drawn(r##"{"id":"a","type":"rect","w":20,"h":20,"fill":{"type":"radialGradient","cx":10,"cy":10,"r":8,STOPS}}"##.replace("STOPS", stops), 10.0)?
+    assert near(at(ball, 200, 100, 100), 0xff0000ff, 2) && near(at(ball, 200, 140, 100), 0x7f0080ff, 2)
+    assert at(ball, 200, 190, 100) == 0x0000ffff
+    assert near(at(ball, 200, 60, 100), at(ball, 200, 100, 139), 1)
+    // With the light to one side, the colours are closer together on that side.
+    let lit = drawn(r##"{"id":"a","type":"rect","w":20,"h":20,"fill":{"type":"radialGradient","cx":10,"cy":10,"r":8,"fx":14,"fy":10,STOPS}}"##.replace("STOPS", stops), 10.0)?
+    assert near(at(lit, 200, 140, 100), 0xff0000ff, 5) && near(at(lit, 200, 160, 100), 0x7f0080ff, 4) && near(at(lit, 200, 80, 100), 0x7f0080ff, 4)
+    let rim = drawn(r##"{"id":"a","type":"path","d":"M0 10H20","stroke":{"width":6,"gradient":{"type":"linearGradient","x1":0,"y1":0,"x2":20,"y2":0,STOPS}}}"##.replace("STOPS", stops), 1.0)?
+    assert near(at(rim, 20, 0, 10), 0xf90006ff, 1) && at(rim, 20, 0, 5) == 0
+}
+
+test "clips cut, also inside each other, and end with their node" {
+    let p = drawn(r##"
+        {"id":"g","type":"group","clipPath":{"type":"rect","x":0,"y":0,"w":10,"h":20},"children":[
+            {"id":"a","type":"rect","w":20,"h":20,"fill":"#ff0000","clipPath":"M0 0H20V10H0Z"}
+        ]},
+        {"id":"b","type":"rect","x":15,"y":15,"w":5,"h":5,"fill":"#0000ff"}"##, 1.0)?
+    assert at(p, 20, 5, 5) == 0xff0000ff
+    assert at(p, 20, 12, 5) == 0 && at(p, 20, 5, 12) == 0
+    assert at(p, 20, 17, 17) == 0x0000ffff
+}
+
+test "opacity and colours lie over each other as in Canvas" {
+    let p = drawn(r##"{"id":"a","type":"rect","w":20,"h":20,"fill":"#ffffff"},{"id":"g","type":"group","opacity":0.5,"children":[{"id":"b","type":"rect","w":10,"h":20,"fill":"#ff000080"}]}"##, 1.0)?
+    assert at(p, 20, 15, 5) == 0xffffffff
+    assert near(at(p, 20, 5, 5), 0xffbfbfff, 1)
+    let thin = drawn(r##"{"id":"b","type":"rect","w":20,"h":20,"fill":"#ff800080"}"##, 1.0)?
+    assert near(at(thin, 20, 5, 5), 0x80400080, 1)
+    unmultiply(mut thin)
+    assert near(at(thin, 20, 5, 5), 0xff800080, 2)
+}
+
+test "the ground is squares, and lies under what is drawn" {
+    let player = rivlet.Player.new(rivlet.format.parse(r##"{"version":1,"artboard":{"width":8,"height":4},"nodes":[{"id":"a","type":"rect","x":-50,"y":2,"w":100,"h":50,"fill":"#ff0000"}]}"##)?)?
+    let p = Picture.new()
+    // Twice as wide and four times as high: the artboard fills the picture.
+    p.read(player.render(), 16, 16)?
+    let pixels: Vec<u8> = Vec.filled<u8>(1024, 9)
+    p.paint(Ground { even: 0xffffffff, odd: 0x808080ff, cell: 2 }, mut pixels)
+    assert at(pixels, 16, 0, 0) == 0xffffffff && at(pixels, 16, 2, 0) == 0x808080ff && at(pixels, 16, 2, 2) == 0xffffffff
+    assert at(pixels, 16, 15, 7) != 0xff0000ff && at(pixels, 16, 0, 8) == 0xff0000ff && at(pixels, 16, 15, 15) == 0xff0000ff
+}
+
+test "what is not a frame is refused" {
+    let p = Picture.new()
+    let bad: Vec<u8> = Vec.filled<u8>(32, 7)
+    assert (try p.read(bad, 4, 4)).ok().is_none()
+    assert (try p.read([], 4, 4)).ok().is_none()
+}
+
+test "a shape leaves nothing behind for the next one" {
+    // The first one's right edge is inside a pixel, and the second one goes on from there.
+    let p = drawn(r##"{"id":"a","type":"rect","x":2,"y":0,"w":7.5,"h":20,"fill":"#ff0000"},{"id":"b","type":"rect","x":9,"y":0,"w":9,"h":20,"fill":"#000"}"##, 1.0)?
+    for y in 0..20u64 { for x in 9..18u64 { assert at(p, 20, x, y) == 0xff } }
+}
+
+test "numbers of any size are drawn in reasonable time" {
+    // A round corner this large would like more pieces than there is memory for.
+    let huge = drawn(r##"{"id":"a","type":"path","d":"M0 0L1 0L0 1","stroke":{"color":"#000","width":1000000000,"join":"round","cap":"round"},"transform":{"scaleX":1000000000,"scaleY":1000000000}}"##, 1.0)?
+    assert at(huge, 20, 10, 10) == 0xff
+    // From beside the picture, all the way through it, and out again.
+    let wide = drawn(r##"{"id":"a","type":"path","d":"M-1000000000 5H1000000000V15H-1000000000ZM-900000000 8H900000000V12H-900000000Z","fill":"#000","fillRule":"evenodd"}"##, 1.0)?
+    for x in 0..20u64 { assert at(wide, 20, x, 6) == 0xff && at(wide, 20, x, 10) == 0 && at(wide, 20, x, 14) == 0xff && at(wide, 20, x, 3) == 0 }
+    let light = drawn(r##"{"id":"a","type":"rect","w":20,"h":20,"fill":{"type":"radialGradient","cx":1000000000,"cy":1000000000,"r":0.001,"fx":-1000000000,"fy":0,"stops":[{"offset":0,"color":"#ff0000"},{"offset":1,"color":"#0000ff"}]}}"##, 1.0)?
+    assert at(light, 20, 10, 10) == 0x0000ffff
+}

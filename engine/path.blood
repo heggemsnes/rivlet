@@ -1,0 +1,415 @@
+/// SVG path data and basic shapes as one list of absolute segments.
+namespace rivlet.path
+
+@derive(Copy, Eq, Show)
+pub enum Segment {
+    Move { to: rivlet.Point }
+    Line { to: rivlet.Point }
+    Quad { c: rivlet.Point, to: rivlet.Point }
+    Cubic { c1: rivlet.Point, c2: rivlet.Point, to: rivlet.Point }
+    Close
+}
+
+/// The path data stops making sense at byte `at`.
+@derive(Copy, Eq, Show)
+pub struct Malformed { pub at: u64 }
+
+priv fn pt(x: f64, y: f64) -> rivlet.Point { rivlet.Point { x, y } }
+
+/// Parses the whole `d` grammar. Arcs become cubics, H and V become lines, S and T get their
+/// control points written out.
+pub fn parse(s: [u8]) -> Vec<Segment> fails { Malformed } {
+    let out: Vec<Segment> = []
+    let at = skip_separators(s, 0)
+    let command: u8 = 0
+    let pen = pt(0.0, 0.0)
+    let start = pen
+    // The last control point, for S after C or S and for T after Q or T.
+    let cubic_ctrl: Option<rivlet.Point> = .None
+    let quad_ctrl: Option<rivlet.Point> = .None
+    while at < s.len() {
+        if is_letter(s[at]) {
+            command = s[at]
+            at += 1
+        } else if command == 'M' {
+            command = 'L'
+        } else if command == 'm' {
+            command = 'l'
+        } else if command == 'Z' || command == 'z' {
+            fail Malformed { at }
+        }
+        if out.is_empty() && command != 'M' && command != 'm' { fail Malformed { at: 0 } }
+        let origin = if command >= 'a' { pen } else { pt(0.0, 0.0) }
+        let next_cubic: Option<rivlet.Point> = .None
+        let next_quad: Option<rivlet.Point> = .None
+        match command & 0xdf {
+            'M' => {
+                pen = read_point(s, mut at, origin)?
+                start = pen
+                out.push(.Move(pen))
+            }
+            'L' => {
+                pen = read_point(s, mut at, origin)?
+                out.push(.Line(pen))
+            }
+            'H' => {
+                pen = pt(origin.x + read_number(s, mut at)?, pen.y)
+                out.push(.Line(pen))
+            }
+            'V' => {
+                pen = pt(pen.x, origin.y + read_number(s, mut at)?)
+                out.push(.Line(pen))
+            }
+            'C' => {
+                let c1 = read_point(s, mut at, origin)?
+                let c2 = read_point(s, mut at, origin)?
+                pen = read_point(s, mut at, origin)?
+                out.push(.Cubic { c1, c2, to: pen })
+                next_cubic = .Some(c2)
+            }
+            'S' => {
+                let c1 = reflect(pen, cubic_ctrl)
+                let c2 = read_point(s, mut at, origin)?
+                pen = read_point(s, mut at, origin)?
+                out.push(.Cubic { c1, c2, to: pen })
+                next_cubic = .Some(c2)
+            }
+            'Q' => {
+                let c = read_point(s, mut at, origin)?
+                pen = read_point(s, mut at, origin)?
+                out.push(.Quad { c, to: pen })
+                next_quad = .Some(c)
+            }
+            'T' => {
+                let c = reflect(pen, quad_ctrl)
+                pen = read_point(s, mut at, origin)?
+                out.push(.Quad { c, to: pen })
+                next_quad = .Some(c)
+            }
+            'A' => {
+                let rx = read_number(s, mut at)?
+                let ry = read_number(s, mut at)?
+                let tilt = read_number(s, mut at)?
+                let large = read_flag(s, mut at)?
+                let sweep = read_flag(s, mut at)?
+                let to = read_point(s, mut at, origin)?
+                push_arc(mut out, pen, rx, ry, tilt, large, sweep, to)
+                pen = to
+            }
+            'Z' => {
+                pen = start
+                out.push(.Close)
+            }
+            _ => fail Malformed { at: at - 1 },
+        }
+        cubic_ctrl = next_cubic
+        quad_ctrl = next_quad
+        at = skip_separators(s, at)
+    }
+    out
+}
+
+priv fn is_letter(b: u8) -> bool { (b | 32) >= 'a' && (b | 32) <= 'z' }
+
+priv fn reflect(pen: rivlet.Point, ctrl: Option<rivlet.Point>) -> rivlet.Point {
+    if ctrl is .Some(c) { pt(2.0 * pen.x - c.x, 2.0 * pen.y - c.y) } else { pen }
+}
+
+pub fn skip_separators(s: [u8], from: u64) -> u64 {
+    let at = from
+    while at < s.len() && (s[at] <= ' ' || s[at] == ',') { at += 1 }
+    at
+}
+
+/// Reads one number as SVG writes them, where `1.5.5-2` is three numbers.
+pub fn read_number(s: [u8], mut at: u64) -> f64 fails { Malformed } {
+    at = skip_separators(s, at)
+    rivlet.number.read(s, mut at) ?? fail Malformed { at }
+}
+
+/// Arc flags are single characters and may stand right against the next number.
+priv fn read_flag(s: [u8], mut at: u64) -> bool fails { Malformed } {
+    let i = skip_separators(s, at)
+    if i >= s.len() || (s[i] != '0' && s[i] != '1') { fail Malformed { at: i } }
+    at = i + 1
+    s[i] == '1'
+}
+
+priv fn read_point(s: [u8], mut at: u64, origin: rivlet.Point) -> rivlet.Point fails { Malformed } {
+    let x = read_number(s, mut at)?
+    let y = read_number(s, mut at)?
+    pt(origin.x + x, origin.y + y)
+}
+
+/// The endpoint-to-centre conversion from the SVG specification, then one cubic per quarter turn.
+priv fn push_arc(mut out: Vec<Segment>, from: rivlet.Point, rx0: f64, ry0: f64, tilt: f64, large: bool, sweep: bool, to: rivlet.Point) {
+    if from == to { return }
+    let rx = std.f64.abs(rx0)
+    let ry = std.f64.abs(ry0)
+    if rx < 1e-12 || ry < 1e-12 {
+        out.push(.Line(to))
+        return
+    }
+    let (sin, cos) = std.f64.sin_cos(tilt * std.f64.PI / 180.0)
+    let dx = (from.x - to.x) / 2.0
+    let dy = (from.y - to.y) / 2.0
+    let x1 = cos * dx + sin * dy
+    let y1 = cos * dy - sin * dx
+    // Radii too small to reach are scaled up.
+    let reach = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
+    if reach > 1.0 {
+        rx *= std.f64.sqrt(reach)
+        ry *= std.f64.sqrt(reach)
+    }
+    let below = rx * rx * y1 * y1 + ry * ry * x1 * x1
+    let k = std.f64.sqrt(std.f64.max((rx * rx * ry * ry - below) / below, 0.0))
+    if large == sweep { k = -k }
+    let cx1 = k * rx * y1 / ry
+    let cy1 = -k * ry * x1 / rx
+    let cx = cos * cx1 - sin * cy1 + (from.x + to.x) / 2.0
+    let cy = sin * cx1 + cos * cy1 + (from.y + to.y) / 2.0
+    let a0 = std.f64.atan2((y1 - cy1) / ry, (x1 - cx1) / rx)
+    let turn = std.f64.atan2((-y1 - cy1) / ry, (-x1 - cx1) / rx) - a0
+    if sweep && turn < 0.0 { turn += std.f64.TAU }
+    if !sweep && turn > 0.0 { turn -= std.f64.TAU }
+    let steps = std.num.max(std.f64.ceil(std.f64.abs(turn) / std.f64.HALF_PI - 1e-9), 1.0)
+    let step = turn / steps
+    let handle = 4.0 / 3.0 * rivlet.tangent(step / 4.0)
+    let frame = rivlet.Matrix { a: cos * rx, b: sin * rx, c: -sin * ry, d: cos * ry, e: cx, f: cy }
+    for i in 0..steps.to_u64() {
+        let (s0, c0) = std.f64.sin_cos(a0 + step * i.to_f64())
+        let (s1, c1) = std.f64.sin_cos(a0 + step * (i + 1).to_f64())
+        out.push(.Cubic {
+            c1: frame.apply(pt(c0 - handle * s0, s0 + handle * c0)),
+            c2: frame.apply(pt(c1 + handle * s1, s1 - handle * c1)),
+            to: if i + 1 == steps.to_u64() { to } else { frame.apply(pt(c1, s1)) },
+        })
+    }
+}
+
+/// Handle length for a quarter circle.
+const KAPPA: f64 = 0.552_284_749_830_793_4
+
+/// Starts at three o'clock and runs clockwise, as SVG says.
+priv fn ellipse(cx: f64, cy: f64, rx: f64, ry: f64) -> Vec<Segment> {
+    let (kx, ky) = (rx * KAPPA, ry * KAPPA)
+    [
+        .Move(pt(cx + rx, cy)),
+        .Cubic { c1: pt(cx + rx, cy + ky), c2: pt(cx + kx, cy + ry), to: pt(cx, cy + ry) },
+        .Cubic { c1: pt(cx - kx, cy + ry), c2: pt(cx - rx, cy + ky), to: pt(cx - rx, cy) },
+        .Cubic { c1: pt(cx - rx, cy - ky), c2: pt(cx - kx, cy - ry), to: pt(cx, cy - ry) },
+        .Cubic { c1: pt(cx + kx, cy - ry), c2: pt(cx + rx, cy - ky), to: pt(cx + rx, cy) },
+        .Close,
+    ]
+}
+
+/// Starts where the top edge does and runs clockwise.
+priv fn rounded_rect(x: f64, y: f64, w: f64, h: f64, rx0: f64, ry0: f64) -> Vec<Segment> {
+    let (r, b) = (x + w, y + h)
+    let rx = std.f64.clamp(rx0, 0.0, w / 2.0)
+    let ry = std.f64.clamp(ry0, 0.0, h / 2.0)
+    if rx == 0.0 || ry == 0.0 {
+        return [.Move(pt(x, y)), .Line(pt(r, y)), .Line(pt(r, b)), .Line(pt(x, b)), .Close]
+    }
+    let (kx, ky) = (rx * (1.0 - KAPPA), ry * (1.0 - KAPPA))
+    [
+        .Move(pt(x + rx, y)),
+        .Line(pt(r - rx, y)),
+        .Cubic { c1: pt(r - kx, y), c2: pt(r, y + ky), to: pt(r, y + ry) },
+        .Line(pt(r, b - ry)),
+        .Cubic { c1: pt(r, b - ky), c2: pt(r - kx, b), to: pt(r - rx, b) },
+        .Line(pt(x + rx, b)),
+        .Cubic { c1: pt(x + kx, b), c2: pt(x, b - ky), to: pt(x, b - ry) },
+        .Line(pt(x, y + ry)),
+        .Cubic { c1: pt(x, y + ky), c2: pt(x + kx, y), to: pt(x + rx, y) },
+        .Close,
+    ]
+}
+
+/// Empty for groups, instances and shapes without extent.
+pub fn from_shape(shape: rivlet.Shape) -> Vec<Segment> fails { Malformed } {
+    match shape {
+        .Group | .Instance { .. } => [],
+        .Path(d) => parse(d)?,
+        .Rect { x, y, w, h, rx, ry } => if w > 0.0 && h > 0.0 { rounded_rect(x, y, w, h, rx, ry) } else { [] },
+        .Circle { cx, cy, r } => if r > 0.0 { ellipse(cx, cy, r, r) } else { [] },
+        .Ellipse { cx, cy, rx, ry } => if rx > 0.0 && ry > 0.0 { ellipse(cx, cy, rx, ry) } else { [] },
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Bounds { pub x0: f64, pub y0: f64, pub x1: f64, pub y1: f64 }
+
+pub fn Bounds.contains(b: Bounds, p: rivlet.Point) -> bool { p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1 }
+pub fn Bounds.grown(b: Bounds, by: f64) -> Bounds { Bounds { x0: b.x0 - by, y0: b.y0 - by, x1: b.x1 + by, y1: b.y1 + by } }
+
+/// The smallest box around both.
+pub fn Bounds.joined(a: Bounds, b: Bounds) -> Bounds {
+    Bounds { x0: std.f64.min(a.x0, b.x0), y0: std.f64.min(a.y0, b.y0), x1: std.f64.max(a.x1, b.x1), y1: std.f64.max(a.y1, b.y1) }
+}
+
+/// Where both are, if they touch.
+pub fn Bounds.common(a: Bounds, b: Bounds) -> Option<Bounds> {
+    let c = Bounds { x0: std.f64.max(a.x0, b.x0), y0: std.f64.max(a.y0, b.y0), x1: std.f64.min(a.x1, b.x1), y1: std.f64.min(a.y1, b.y1) }
+    if c.x0 <= c.x1 && c.y0 <= c.y1 { .Some(c) } else { .None }
+}
+
+/// The segment after `m`. Exact, because affine maps keep Bézier curves what they are.
+pub fn Segment.moved(s: Segment, m: rivlet.Matrix) -> Segment {
+    match s {
+        .Move(to) => .Move(m.apply(to)),
+        .Line(to) => .Line(m.apply(to)),
+        .Quad { c, to } => .Quad { c: m.apply(c), to: m.apply(to) },
+        .Cubic { c1, c2, to } => .Cubic { c1: m.apply(c1), c2: m.apply(c2), to: m.apply(to) },
+        .Close => .Close,
+    }
+}
+
+/// The tight box around the drawn curve, not around its control points.
+pub fn bounds(segs: [Segment]) -> Option<Bounds> {
+    let far = std.f64.INFINITY
+    let b = Bounds { x0: far, y0: far, x1: -far, y1: -far }
+    let pen = pt(0.0, 0.0)
+    for s in segs {
+        match s {
+            .Move(to) => pen = to,
+            .Line(to) => {
+                include(mut b, pen)
+                include(mut b, to)
+                pen = to
+            }
+            .Quad { c, to } => {
+                let (c1, c2) = elevate(pen, c, to)
+                include_cubic(mut b, pen, c1, c2, to)
+                pen = to
+            }
+            .Cubic { c1, c2, to } => {
+                include_cubic(mut b, pen, c1, c2, to)
+                pen = to
+            }
+            .Close => (),
+        }
+    }
+    if b.x0 <= b.x1 { .Some(b) } else { .None }
+}
+
+priv fn include(mut b: Bounds, p: rivlet.Point) {
+    b.x0 = std.f64.min(b.x0, p.x)
+    b.y0 = std.f64.min(b.y0, p.y)
+    b.x1 = std.f64.max(b.x1, p.x)
+    b.y1 = std.f64.max(b.y1, p.y)
+}
+
+priv fn include_cubic(mut b: Bounds, p0: rivlet.Point, c1: rivlet.Point, c2: rivlet.Point, p1: rivlet.Point) {
+    include(mut b, p0)
+    include(mut b, p1)
+    for t in turning_points(p0.x, c1.x, c2.x, p1.x) { include(mut b, cubic_at(p0, c1, c2, p1, t)) }
+    for t in turning_points(p0.y, c1.y, c2.y, p1.y) { include(mut b, cubic_at(p0, c1, c2, p1, t)) }
+}
+
+/// Where one coordinate of a cubic stops and turns, or 0 where there is no such place.
+priv fn turning_points(p0: f64, c1: f64, c2: f64, p1: f64) -> [f64; 2] {
+    let a = p1 - 3.0 * c2 + 3.0 * c1 - p0
+    let b = 2.0 * (c2 - 2.0 * c1 + p0)
+    let c = c1 - p0
+    if std.f64.abs(a) < 1e-12 {
+        return [if std.f64.abs(b) < 1e-12 { 0.0 } else { inside_unit(-c / b) }, 0.0]
+    }
+    let under = b * b - 4.0 * a * c
+    if under < 0.0 { return [0.0, 0.0] }
+    let root = std.f64.sqrt(under)
+    [inside_unit((-b + root) / (2.0 * a)), inside_unit((-b - root) / (2.0 * a))]
+}
+
+priv fn inside_unit(t: f64) -> f64 { if t > 0.0 && t < 1.0 { t } else { 0.0 } }
+
+/// The control points that make a cubic of a quadratic.
+pub fn elevate(p0: rivlet.Point, c: rivlet.Point, p1: rivlet.Point) -> (rivlet.Point, rivlet.Point) {
+    (pt(p0.x + (c.x - p0.x) * 2.0 / 3.0, p0.y + (c.y - p0.y) * 2.0 / 3.0), pt(p1.x + (c.x - p1.x) * 2.0 / 3.0, p1.y + (c.y - p1.y) * 2.0 / 3.0))
+}
+
+pub fn cubic_at(p0: rivlet.Point, c1: rivlet.Point, c2: rivlet.Point, p1: rivlet.Point, t: f64) -> rivlet.Point {
+    let u = 1.0 - t
+    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+    pt(a * p0.x + b * c1.x + c * c2.x + d * p1.x, a * p0.y + b * c1.y + c * c2.y + d * p1.y)
+}
+
+/// Whether a fill of the path covers `p`. Curves are tested as 16 chords, plenty for a pointer.
+pub fn covers(segs: [Segment], rule: rivlet.FillRule, p: rivlet.Point) -> bool {
+    let winding: i64 = 0
+    let pen = pt(0.0, 0.0)
+    let start = pen
+    for s in segs {
+        match s {
+            .Move(to) => {
+                winding += crossing(pen, start, p)
+                pen = to
+                start = to
+            }
+            .Line(to) => {
+                winding += crossing(pen, to, p)
+                pen = to
+            }
+            .Quad { c, to } => {
+                let (c1, c2) = elevate(pen, c, to)
+                winding += curve_crossings(pen, c1, c2, to, p)
+                pen = to
+            }
+            .Cubic { c1, c2, to } => {
+                winding += curve_crossings(pen, c1, c2, to, p)
+                pen = to
+            }
+            .Close => {
+                winding += crossing(pen, start, p)
+                pen = start
+            }
+        }
+    }
+    winding += crossing(pen, start, p)
+    if rule is .EvenOdd { winding % 2 != 0 } else { winding != 0 }
+}
+
+priv fn curve_crossings(p0: rivlet.Point, c1: rivlet.Point, c2: rivlet.Point, p1: rivlet.Point, p: rivlet.Point) -> i64 {
+    let total: i64 = 0
+    let last = p0
+    for i in 1..=16 {
+        let next = cubic_at(p0, c1, c2, p1, i.to_f64() / 16.0)
+        total += crossing(last, next, p)
+        last = next
+    }
+    total
+}
+
+/// +1 or -1 where the edge crosses the ray from `p` to the right.
+priv fn crossing(a: rivlet.Point, b: rivlet.Point, p: rivlet.Point) -> i64 {
+    if (a.y <= p.y) == (b.y <= p.y) { return 0 }
+    let x = a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+    if x <= p.x { return 0 }
+    if b.y > a.y { 1 } else { -1 }
+}
+
+/// Path data for `segs`. For editors and importers; the player never writes any.
+pub fn to_data(segs: [Segment]) -> str {
+    let out = std.bytes.Bytes.new()
+    for s in segs {
+        match s {
+            .Move(to) => push_points(mut out, 'M', [to]),
+            .Line(to) => push_points(mut out, 'L', [to]),
+            .Quad { c, to } => push_points(mut out, 'Q', [c, to]),
+            .Cubic { c1, c2, to } => push_points(mut out, 'C', [c1, c2, to]),
+            .Close => out.push_byte('Z'),
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn push_points(mut out: std.bytes.Bytes, command: u8, points: [rivlet.Point]) {
+    let mark = command
+    for p in points {
+        out.push_byte(mark)
+        rivlet.number.push(mut out, p.x)
+        out.push_byte(' ')
+        rivlet.number.push(mut out, p.y)
+        mark = ' '
+    }
+}

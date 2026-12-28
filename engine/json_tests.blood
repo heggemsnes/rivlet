@@ -1,0 +1,63 @@
+namespace rivlet.json
+
+priv fn text_of(source: str) -> Option<str> fails { Malformed } {
+    let d = Document.parse(source)?
+    d.root().as_text()
+}
+
+test "values are found by key and by position" {
+    let d = Document.parse(" { \"a\" : [ 1 , {\"b\":[]} , -2.5e1 ] , \"n\" : null , \"t\" : true } ")?
+    let root = d.root()
+    let .Some(a) = root.get("a") else { return }
+    let i: u64 = 0
+    let numbers: Vec<f64> = []
+    let count: u64 = 0
+    while a.next(mut i) is .Some(v) {
+        count += 1
+        if v.as_number() is .Some(x) { numbers.push(x) }
+    }
+    assert count == 3 && numbers == [1.0, -25.0]
+    assert root.get("n").is_none() && root.get("missing").is_none() && a.get("b").is_none()
+    assert (root.get("t") ?? a).kind() is .True
+}
+
+test "texts are unescaped" {
+    assert text_of("\"\\\"\\\\\\/\\n\\t\\u00e5 å \\ud83d\\ude00\"")? == .Some("\"\\/\n\tå å 😀")
+    // Half a pair cannot be UTF-8.
+    assert text_of("\"\\ud83dx\"")? == .Some("\u{fffd}x")
+    let w = Writer.new()
+    w.text("å\"\\\n\t\u{1}\u{1f}")
+    assert w.finish() == "\"å\\\"\\\\\\n\\t\\u0001\\u001f\""
+}
+
+test "only JSON is read" {
+    for bad in [
+        "", " ", "{", "[1,]", "{\"a\":1,}", "{a:1}", "{\"a\" 1}", "[1 2]", "01x", "+1", ".5", "tru", "\"", "\"\\x\"", "\"\\u12g4\"", "\"\n\"", "1 1",
+        "nullx", "[1]]", "-", "{1:2}",
+    ] {
+        assert (try Document.parse(bad)).is_err()
+    }
+    assert (try Document.parse([0x22u8, 0xff, 0x22])).is_err()
+    let deep = ""
+    for _ in 0..100_000 { deep.push("[") }
+    assert (try Document.parse(deep)).is_err()
+}
+
+test "numbers are read exactly and written short" {
+    for (text, want) in [
+        ("0", 0.0f64), ("-0.5", -0.5), ("123456.789", 123456.789), ("1e3", 1000.0), ("1E-3", 0.001), ("0.1", 0.1), ("33.333333", 33.333333),
+        ("100000000000000000000", 1e20), ("0.000000000000000000001", 1e-21),
+    ] {
+        assert rivlet.number.parse(text) == .Some(want)
+    }
+    assert rivlet.number.parse("1e999").is_none() && rivlet.number.parse("1e-999") == .Some(0.0) && rivlet.number.parse("0e999") == .Some(0.0)
+    for text in ["", "-", ".", "e5", "1x", "1.2.3"] { assert rivlet.number.parse(text).is_none() }
+    for (v, want) in [
+        (0.0f64, "0"), (-0.0, "0"), (1.0, "1"), (-12.5, "-12.5"), (0.1 + 0.2, "0.3"), (1e9, "1000000000"), (0.000001, "0.000001"), (-1e-9, "0"),
+        (99.9999999, "100"), (1.05, "1.05"),
+    ] {
+        let out = std.bytes.Bytes.new()
+        rivlet.number.push(mut out, v)
+        assert std.text.from_utf8_lossy(out) == want
+    }
+}

@@ -1,0 +1,469 @@
+/// Draws `RV2D` frames as pixels, with the same rules as Canvas 2D: anti-aliased fills and strokes,
+/// linear and radial gradients, clips, opacity and transforms.
+namespace rivlet_render.raster
+
+/// Lines through each row of pixels where the coverage is measured. Sideways it is exact.
+const LINES: u64 = 8
+/// Colours in a gradient's ramp.
+const RAMP: u64 = 1024
+
+/// The frame is not `RV2D`, or not a version that this can read. `at` is the word.
+@derive(Copy, Eq, Show)
+pub struct Unreadable { pub at: u64 }
+
+/// What lies under the drawing. Premultiplied, as 0xRRGGBBAA.
+@derive(Copy)
+pub struct Ground {
+    /// Squares of `cell` pixels, in two colours.
+    pub even: u32 = 0
+    pub odd: u32 = 0
+    pub cell: u64 = 16
+}
+
+/// Where a pixel's colour comes from. Points are in pixels.
+@derive(Copy)
+priv enum Paint {
+    /// Premultiplied, as 0xRRGGBBAA.
+    Solid(u32)
+    /// The place in the ramp is `x * dx + y * dy + start`, in 0..1.
+    Linear { ramp: u64, dx: f64, dy: f64, start: f64 }
+    /// `back` leads from pixels to a space with the focus at 0 where the circle has radius 1 and
+    /// its centre at `center`.
+    Radial { ramp: u64, back: rivlet.Matrix, center: rivlet.Point }
+}
+
+/// A gradient as it was given, in the units of the shape.
+@derive(Copy)
+priv enum Ink {
+    Flat(u32)
+    Line { ramp: u64, from: rivlet.Point, to: rivlet.Point }
+    Circle { ramp: u64, center: rivlet.Point, radius: f64, focus: rivlet.Point }
+}
+
+/// What to fill: some of the edges, and the rows they reach.
+@derive(Copy)
+priv struct Area { from: u64, to: u64, even_odd: bool, first_row: u64, end_row: u64 }
+
+@derive(Copy)
+priv struct Coat { area: Area, paint: Paint, alpha: f64, clip: Option<u64> }
+
+/// A clip lies inside the one around it, `outer`.
+@derive(Copy)
+priv struct Clip { area: Area, outer: Option<u64> }
+
+/// One frame, ready to be drawn. Keeps its memory from one frame to the next.
+pub struct Picture {
+    pub w: u64
+    pub h: u64
+    priv edges: Vec<rivlet_render.outline.Edge>
+    priv coats: Vec<Coat>
+    priv clips: Vec<Clip>
+    /// Premultiplied colours, `RAMP` for each gradient.
+    priv ramps: Vec<u32>
+    priv path: rivlet_render.outline.Path
+}
+
+pub fn Picture.new() -> Picture { Picture { w: 0, h: 0, edges: [], coats: [], clips: [], ramps: [], path: rivlet_render.outline.Path.new() } }
+
+/// What `SAVE` keeps.
+@derive(Copy)
+priv struct State { m: rivlet.Matrix, alpha: f64, fill: Ink, stroke: Ink, width: f64, cap: rivlet_render.outline.Cap, join: rivlet_render.outline.Join, clip: Option<u64> }
+
+priv fn word(bytes: [u8], at: u64) -> u32 fails { Unreadable } {
+    let i = at * 4
+    if i + 4 > bytes.len() { fail Unreadable { at } }
+    bytes[i].to_u32() | (bytes[i + 1].to_u32() << 8) | (bytes[i + 2].to_u32() << 16) | (bytes[i + 3].to_u32() << 24)
+}
+
+priv fn number(bytes: [u8], mut at: u64) -> f64 fails { Unreadable } {
+    at += 1
+    std.f32.from_bits(word(bytes, at - 1)?).to_f64()
+}
+
+priv fn point(bytes: [u8], mut at: u64) -> rivlet.Point fails { Unreadable } {
+    let x = number(bytes, mut at)?
+    rivlet.Point { x, y: number(bytes, mut at)? }
+}
+
+/// Reads a frame for a picture of `w` × `h` pixels, which the artboard fills.
+pub fn Picture.read(mut p: Picture, bytes: [u8], w: u64, h: u64) fails { Unreadable } {
+    p.w = w
+    p.h = h
+    p.edges.clear()
+    p.coats.clear()
+    p.clips.clear()
+    p.ramps.clear()
+    p.path.clear()
+    if word(bytes, 0)? != rivlet.rv2d.MAGIC || word(bytes, 1)? != rivlet.rv2d.VERSION { fail Unreadable { at: 0 } }
+    let at: u64 = 2
+    let size = point(bytes, mut at)?
+    let s = State { m: rivlet.Matrix.scale(w.to_f64() / size.x, h.to_f64() / size.y), alpha: 1.0, fill: .Flat(0xff), stroke: .Flat(0xff), width: 1.0, cap: .Butt, join: .Miter, clip: .None }
+    let saved: Vec<State> = []
+    while at * 4 < bytes.len() {
+        let op = word(bytes, at)?
+        at += 1
+        match op {
+            rivlet.rv2d.SAVE => saved.push(s)
+            rivlet.rv2d.RESTORE => s = saved.pop() ?? fail Unreadable { at: at - 1 }
+            rivlet.rv2d.TRANSFORM => {
+                let (x, y, moved) = (point(bytes, mut at)?, point(bytes, mut at)?, point(bytes, mut at)?)
+                s.m = s.m.times(rivlet.Matrix { a: x.x, b: x.y, c: y.x, d: y.y, e: moved.x, f: moved.y })
+            }
+            rivlet.rv2d.ALPHA => s.alpha = number(bytes, mut at)?
+            rivlet.rv2d.BEGIN_PATH => p.path.clear()
+            rivlet.rv2d.MOVE_TO => p.path.move_to(s.m.apply(point(bytes, mut at)?))
+            rivlet.rv2d.LINE_TO => p.path.line_to(s.m.apply(point(bytes, mut at)?))
+            rivlet.rv2d.QUAD_TO => {
+                let c = s.m.apply(point(bytes, mut at)?)
+                p.path.quad_to(c, s.m.apply(point(bytes, mut at)?))
+            }
+            rivlet.rv2d.BEZIER_TO => {
+                let c1 = s.m.apply(point(bytes, mut at)?)
+                let c2 = s.m.apply(point(bytes, mut at)?)
+                p.path.cubic_to(c1, c2, s.m.apply(point(bytes, mut at)?))
+            }
+            rivlet.rv2d.CLOSE_PATH => p.path.close()
+            rivlet.rv2d.FILL_RGBA => {
+                s.fill = .Flat(word(bytes, at)?)
+                at += 1
+            }
+            rivlet.rv2d.STROKE_RGBA => {
+                s.stroke = .Flat(word(bytes, at)?)
+                at += 1
+            }
+            rivlet.rv2d.LINEAR_GRADIENT => {
+                // Past the id, which is for hosts that keep their gradients.
+                at += 1
+                let from = point(bytes, mut at)?
+                let to = point(bytes, mut at)?
+                s.fill = .Line { ramp: p.ramp(bytes, mut at)?, from, to }
+            }
+            rivlet.rv2d.RADIAL_GRADIENT => {
+                at += 1
+                let center = point(bytes, mut at)?
+                let radius = number(bytes, mut at)?
+                let focus = point(bytes, mut at)?
+                s.fill = .Circle { ramp: p.ramp(bytes, mut at)?, center, radius, focus }
+            }
+            rivlet.rv2d.STROKE_GRADIENT => s.stroke = s.fill
+            rivlet.rv2d.LINE_STYLE => {
+                s.width = number(bytes, mut at)?
+                s.cap = match word(bytes, at)? { 1 => .Round, 2 => .Square, _ => .Butt }
+                s.join = match word(bytes, at + 1)? { 1 => .Round, 2 => .Bevel, _ => .Miter }
+                at += 2
+            }
+            rivlet.rv2d.FILL => {
+                let from = p.edges.len()
+                p.path.fill(mut p.edges)
+                let area = p.area(from, word(bytes, at)? == 1)
+                at += 1
+                p.coat(area, s.fill, s)
+            }
+            rivlet.rv2d.STROKE => {
+                let from = p.edges.len()
+                p.path.stroke(rivlet_render.outline.Pen.new(s.width, s.cap, s.join, s.m), mut p.edges)
+                p.coat(p.area(from, false), s.stroke, s)
+            }
+            rivlet.rv2d.CLIP => {
+                let from = p.edges.len()
+                p.path.fill(mut p.edges)
+                let area = p.area(from, word(bytes, at)? == 1)
+                at += 1
+                p.clips.push(Clip { area, outer: s.clip })
+                s.clip = .Some(p.clips.len() - 1)
+            }
+            _ => fail Unreadable { at: at - 1 }
+        }
+    }
+}
+
+/// The edges from `from` on, in the order that rows meet them.
+priv fn Picture.area(mut p: Picture, from: u64, even_odd: bool) -> Area {
+    let to = p.edges.len()
+    let (top, bottom): (f64, f64) = (p.h.to_f64(), 0.0)
+    for e in p.edges[from..to] {
+        top = std.f64.min(top, e.top)
+        bottom = std.f64.max(bottom, e.bottom)
+    }
+    let mine: [rivlet_render.outline.Edge] = std.Vec.slice_mut(mut p.edges, from, to)
+    std.slice.sort_unstable_by(mut mine) { a, b => if a.top < b.top { .Less } else if a.top > b.top { .Greater } else { .Equal } }
+    let end_row = std.f64.clamp(std.f64.ceil(bottom), 0.0, p.h.to_f64()).to_u64()
+    Area { from, to, even_odd, first_row: std.f64.clamp(std.f64.floor(top), 0.0, end_row.to_f64()).to_u64(), end_row }
+}
+
+priv fn Picture.coat(mut p: Picture, area: Area, ink: Ink, s: State) {
+    if area.first_row >= area.end_row || !(s.alpha > 0.0) { return }
+    let .Some(back) = s.m.inverse() else { return }
+    let paint: Paint = match ink {
+        .Flat(rgba) => .Solid(premultiplied(rivlet.color.unpack(rgba)))
+        .Line { ramp, from, to } => {
+            let (dx, dy) = (to.x - from.x, to.y - from.y)
+            let size = dx * dx + dy * dy
+            // Both ends in one place paints nothing, as in Canvas.
+            if !(size > 0.0) { return }
+            Paint.Linear {
+                ramp, dx: (back.a * dx + back.b * dy) / size, dy: (back.c * dx + back.d * dy) / size
+                start: ((back.e - from.x) * dx + (back.f - from.y) * dy) / size
+            }
+        }
+        .Circle { ramp, center, radius, focus } => {
+            if !(radius > 0.0) { return }
+            let k = 1.0 / radius
+            // Rounding can put the focus on the edge when the numbers are large.
+            let light = if rivlet.length(center.x - focus.x, center.y - focus.y) < radius { focus } else { center }
+            let to_focus = rivlet.Matrix { a: k, d: k, e: -light.x * k, f: -light.y * k }
+            Paint.Radial { ramp, back: to_focus.times(back), center: rivlet.Point { x: (center.x - light.x) * k, y: (center.y - light.y) * k } }
+        }
+    }
+    p.coats.push(Coat { area, paint, alpha: std.f64.min(s.alpha, 1.0), clip: s.clip })
+}
+
+pub fn premultiplied(c: rivlet.Rgba) -> u32 {
+    let a = c.a.to_u32()
+    rivlet.color.pack(rivlet.Rgba { r: scaled(c.r, a), g: scaled(c.g, a), b: scaled(c.b, a), a: c.a })
+}
+
+priv fn scaled(channel: u8, alpha: u32) -> u8 { ((channel.to_u32() * alpha + 127) / 255).to_u8() }
+
+/// Reads a gradient's stops as a row of colours, and answers which row.
+priv fn Picture.ramp(mut p: Picture, bytes: [u8], mut at: u64) -> u64 fails { Unreadable } {
+    let count = word(bytes, at)?.to_u64()
+    at += 1
+    let stops: Vec<(f64, rivlet.Rgba)> = []
+    for _ in 0..count {
+        let offset = number(bytes, mut at)?
+        stops.push((offset, rivlet.color.unpack(word(bytes, at)?)))
+        at += 1
+    }
+    if stops.is_empty() { fail Unreadable { at } }
+    let next: u64 = 0
+    for i in 0..RAMP {
+        let t = i.to_f64() / (RAMP - 1).to_f64()
+        while next < stops.len() && stops[next].0 <= t { next += 1 }
+        p.ramps.push(premultiplied(if next == 0 {
+            stops[0].1
+        } else if next == stops.len() {
+            stops[next - 1].1
+        } else {
+            let (a, b) = (stops[next - 1], stops[next])
+            blend(a.1, b.1, (t - a.0) / (b.0 - a.0))
+        }))
+    }
+    p.ramps.len() / RAMP - 1
+}
+
+/// Channel by channel, as Canvas and SVG mix the stops of a gradient.
+priv fn blend(a: rivlet.Rgba, b: rivlet.Rgba, t: f64) -> rivlet.Rgba {
+    rivlet.Rgba { r: between(a.r, b.r, t), g: between(a.g, b.g, t), b: between(a.b, b.b, t), a: between(a.a, b.a, t) }
+}
+
+priv fn between(a: u8, b: u8, t: f64) -> u8 { (rivlet.lerp(a.to_f64(), b.to_f64(), t) + 0.5).to_u8() }
+
+// ── Rows of pixels ──────────────────────────────────────────────────────────────────────────────
+
+/// Goes down through one area row by row.
+priv struct Scan {
+    area: Area
+    /// The first edge that no row has met yet.
+    next: u64
+    /// Edges that the current row may meet.
+    active: Vec<u64>
+}
+
+/// Where a line meets an edge.
+@derive(Copy)
+priv struct Hit { x: f64, winding: i32 }
+
+/// Room to work in, one place for each pixel in a row.
+priv struct Bench {
+    /// By pixel: how much the coverage changes there.
+    steps: Vec<f32>
+    cover: Vec<f32>
+    mask: Vec<f32>
+    hits: Vec<Hit>
+}
+
+priv fn Area.is_inside(a: Area, winding: i32) -> bool { if a.even_odd { winding & 1 != 0 } else { winding != 0 } }
+
+priv fn Scan.of(area: Area) -> Scan { Scan { area, next: area.from, active: [] } }
+
+/// Measures how much of each pixel in row `y` is inside. Answers the pixels that may be, as from
+/// and to; `out` is only set for them.
+priv fn Scan.row(mut s: Scan, edges: [rivlet_render.outline.Edge], y: u64, w: u64, mut steps: Vec<f32>, mut hits: Vec<Hit>, mut out: Vec<f32>) -> (u64, u64) {
+    let (top, bottom) = (y.to_f64(), y.to_f64() + 1.0)
+    while s.next < s.area.to && edges[s.next].top < bottom {
+        if edges[s.next].bottom > top { s.active.push(s.next) }
+        s.next += 1
+    }
+    let kept: u64 = 0
+    for i in 0..s.active.len() {
+        if edges[s.active[i]].bottom > top {
+            s.active[kept] = s.active[i]
+            kept += 1
+        }
+    }
+    s.active.truncate(kept)
+    if kept == 0 { return (0, 0) }
+    let limit = w.to_f64()
+    let (from, to): (u64, u64) = (w, 0)
+    for line in 0..LINES {
+        let at = top + (line.to_f64() + 0.5) / LINES.to_f64()
+        let winding: i32 = 0
+        hits.clear()
+        for i in s.active {
+            let e = edges[i]
+            if e.top > at || e.bottom <= at { continue }
+            let hit = Hit { x: e.x + (at - e.top) * e.slope, winding: e.winding }
+            // Beside the picture it only matters whether the line comes in from inside the shape.
+            if hit.x >= limit { continue }
+            if hit.x <= 0.0 { winding += hit.winding; continue }
+            // Few and nearly in order from the line above, so they are put in place one by one.
+            hits.push(hit)
+            let k = hits.len() - 1
+            while k > 0 && hits[k - 1].x > hit.x {
+                hits[k] = hits[k - 1]
+                k -= 1
+            }
+            hits[k] = hit
+        }
+        // The end of the picture closes what is still open.
+        hits.push(Hit { x: limit, winding: 0 })
+        let is_inside = s.area.is_inside(winding)
+        let start: f64 = 0.0
+        for h in hits {
+            winding += h.winding
+            let was_inside = is_inside
+            is_inside = s.area.is_inside(winding) && h.x < limit
+            if is_inside == was_inside { continue }
+            let x = h.x
+            if is_inside { start = x; continue }
+            if x <= start { continue }
+            let first = step(mut steps, start, 1.0)
+            let last = step(mut steps, x, -1.0)
+            from = std.num.min<u64>(from, first)
+            to = std.num.max<u64>(to, last + 1)
+        }
+    }
+    to = std.num.min<u64>(to, w)
+    let sum: f32 = 0.0
+    for x in from..to {
+        sum += steps[x]
+        steps[x] = 0.0
+        out[x] = sum
+    }
+    // The last edge also changes the pixel after it, which must not reach the next row or shape.
+    steps[to] = 0.0
+    steps[w + 1] = 0.0
+    if from < to { (from, to) } else { (0, 0) }
+}
+
+/// From `x` on, one line more (or less) is covered. The pixel that `x` is in gets its part.
+priv fn step(mut steps: Vec<f32>, x: f64, sign: f64) -> u64 {
+    let i = x.to_u64()
+    let part = x - i.to_f64()
+    let share = sign / LINES.to_f64()
+    steps[i] += (share * (1.0 - part)).to_f32()
+    steps[i + 1] += (share * part).to_f32()
+    i
+}
+
+/// Fills `pixels` with the ground and the picture over it, as premultiplied RGBA of `w` × `h`.
+pub fn Picture.paint(p: Picture, ground: Ground, mut pixels: [u8]) requires pixels.len() == p.w * p.h * 4 {
+    lay_ground(ground, p.w, mut pixels)
+    let stride = p.w * 4
+    let bench = Bench { steps: Vec.filled<f32>(p.w + 2, 0.0), cover: Vec.filled<f32>(p.w, 0.0), mask: Vec.filled<f32>(p.w, 0.0), hits: [] }
+    for c in p.coats {
+        let shape = Scan.of(c.area)
+        let clips: Vec<Scan> = []
+        let around = c.clip
+        while around is .Some(k) {
+            clips.push(Scan.of(p.clips[k].area))
+            around = p.clips[k].outer
+        }
+        for y in c.area.first_row..c.area.end_row {
+            let (from, to) = shape.row(p.edges, y, p.w, mut bench.steps, mut bench.hits, mut bench.cover)
+            for i in 0..clips.len() {
+                let (a, b) = clips[i].row(p.edges, y, p.w, mut bench.steps, mut bench.hits, mut bench.mask)
+                from = std.num.max<u64>(from, a)
+                to = std.num.min<u64>(to, b)
+                for x in from..to { bench.cover[x] *= bench.mask[x] }
+            }
+            if from < to { p.lay(c, y, from, to, bench.cover, mut pixels[y * stride..(y + 1) * stride]) }
+        }
+    }
+}
+
+priv fn lay_ground(ground: Ground, w: u64, mut pixels: [u8]) {
+    for i in 0..pixels.len() / 4 {
+        let rgba = if (i % w / ground.cell + i / w / ground.cell) & 1 == 0 { ground.even } else { ground.odd }
+        pixels[i * 4] = (rgba >> 24).to_u8()
+        pixels[i * 4 + 1] = ((rgba >> 16) & 255).to_u8()
+        pixels[i * 4 + 2] = ((rgba >> 8) & 255).to_u8()
+        pixels[i * 4 + 3] = (rgba & 255).to_u8()
+    }
+}
+
+/// Lays the paint over the pixels `from..to` of one row, as thick as `cover` says.
+priv fn Picture.lay(p: Picture, c: Coat, y: u64, from: u64, to: u64, cover: Vec<f32>, mut row: [u8]) {
+    // Full cover as 16 bits. The half makes all of a covered pixel count as all, whatever the sum lost.
+    let whole = c.alpha * 65536.0
+    let last = (RAMP - 1).to_f64()
+    match c.paint {
+        .Solid(rgba) => for x in from..to { over(mut row, x, rgba, (cover[x].to_f64() * whole + 0.5).to_u32()) }
+        .Linear { ramp, dx, dy, start } => {
+            let line = (y.to_f64() + 0.5) * dy + start
+            for x in from..to {
+                let t = fraction((x.to_f64() + 0.5) * dx + line)
+                over(mut row, x, p.ramps[ramp * RAMP + (t * last + 0.5).to_u64()], (cover[x].to_f64() * whole + 0.5).to_u32())
+            }
+        }
+        .Radial { ramp, back, center } => {
+            // The ring through the point: |q - t * center| = t, for the larger t. The focus is
+            // always inside the circle, so `a` is below 0.
+            let a = center.x * center.x + center.y * center.y - 1.0
+            for x in from..to {
+                let q = back.apply(rivlet.Point { x: x.to_f64() + 0.5, y: y.to_f64() + 0.5 })
+                let b = q.x * center.x + q.y * center.y
+                let root = std.f64.sqrt(std.f64.max(b * b - a * (q.x * q.x + q.y * q.y), 0.0))
+                let t = fraction((b - root) / a)
+                over(mut row, x, p.ramps[ramp * RAMP + (t * last + 0.5).to_u64()], (cover[x].to_f64() * whole + 0.5).to_u32())
+            }
+        }
+    }
+}
+
+/// Within 0..1. Written so that NaN counts as 0.
+@inline
+priv fn fraction(t: f64) -> f64 { if t > 0.0 { std.f64.min(t, 1.0) } else { 0.0 } }
+
+/// One pixel: the source over what is there. `part` is 0..65536.
+@inline
+priv fn over(mut row: [u8], x: u64, rgba: u32, part: u32) {
+    let i = x * 4
+    let k = std.num.min<u32>(part, 65536)
+    let a = rgba & 255
+    if k == 65536 && a == 255 {
+        row[i] = (rgba >> 24).to_u8()
+        row[i + 1] = ((rgba >> 16) & 255).to_u8()
+        row[i + 2] = ((rgba >> 8) & 255).to_u8()
+        row[i + 3] = 255
+        return
+    }
+    let left = 65536 - a * k / 255
+    row[i] = mixed(rgba >> 24, k, row[i], left)
+    row[i + 1] = mixed((rgba >> 16) & 255, k, row[i + 1], left)
+    row[i + 2] = mixed((rgba >> 8) & 255, k, row[i + 2], left)
+    row[i + 3] = mixed(a, k, row[i + 3], left)
+}
+
+@inline
+priv fn mixed(source: u32, k: u32, below: u8, left: u32) -> u8 { std.num.min<u32>((source * k + below.to_u32() * left + 32768) >> 16, 255).to_u8() }
+
+/// Turns premultiplied colours into the plain ones that image files keep.
+pub fn unmultiply(mut pixels: [u8]) {
+    for i in 0..pixels.len() / 4 {
+        let a = pixels[i * 4 + 3].to_u32()
+        if a == 0 || a == 255 { continue }
+        for k in 0..3u64 { pixels[i * 4 + k] = std.num.min<u32>((pixels[i * 4 + k].to_u32() * 255 + a / 2) / a, 255).to_u8() }
+    }
+}
